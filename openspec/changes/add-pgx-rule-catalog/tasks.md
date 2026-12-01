@@ -57,6 +57,10 @@ Phase P3 (SQL resolution, parser choice OQ2, `pgx-exec-returns-rows`, exact `pgx
 - [x] 5.3 Fix the plugin module versioning (semver tags, compatibility matrix in the documentation); verify a custom build from a tag
 - [x] 5.4 Final integration check: `golangci-lint custom` + corpus run, standalone driver, rule enable/disable via config; verify compliance with every scenario of the rules implemented in this change (P1 + P2) in the `lint-rules` and `analyzer-core` specs; verification of P3/P4 scenarios belongs to the follow-up changes (see section 4)
 
+## 6. Standalone driver fixes (user feedback)
+
+- [x] 6.1 Fix the standalone driver flag handling: the driver parsed `flag.CommandLine` before `multichecker.Main`, so the standard go/analysis flags (`-json`, `-c`, `-flags`) were unregistered and JSON output was unavailable; pgxlint configuration flags SHALL be routed to a private flag set and the rest passed to the go/analysis driver (see "Standalone driver CLI")
+
 ## Workflow follow-up
 
 - [x] README.md and RESEARCH.md were removed (language-policy compliance): their Russian text violated the English-only policy, and their content is superseded by proposal.md, design.md, and the specs.

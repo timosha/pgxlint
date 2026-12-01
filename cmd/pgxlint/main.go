@@ -4,6 +4,7 @@ package main
 
 import (
 	"flag"
+	"os"
 
 	goa "golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/analysis/multichecker"
@@ -14,11 +15,16 @@ import (
 
 func main() {
 	cfg := &analysis.Config{}
-	registry.RegisterFlags(flag.CommandLine, cfg)
-	// Rule enable/disable flags must be parsed before the analyzer set is
-	// fixed; multichecker.Main would parse them too late, so parse now.
-	flag.Parse()
+	// pgxlint configuration flags select the analyzer set, so they must be
+	// parsed before multichecker.Main fixes it; route them to a private flag
+	// set and let multichecker register and parse the standard go/analysis
+	// driver flags (-json, -c, -flags, per-analyzer toggles) itself.
+	cfgArgs, driverArgs := analysis.RouteArgs(os.Args[1:])
+	fs := flag.NewFlagSet("pgxlint", flag.ExitOnError)
+	registry.RegisterFlags(fs, cfg)
+	_ = fs.Parse(cfgArgs)
 	analysis.MergeParsedFlags(cfg)
+	os.Args = append(os.Args[:1:1], driverArgs...)
 	analyzers := registry.NewAnalyzers(cfg)
 	// With no implemented rules the analyzer set is empty; run a no-op
 	// analyzer so the driver still reports cleanly on packages.

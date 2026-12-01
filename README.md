@@ -77,6 +77,11 @@ Every rule can be enabled or disabled individually:
   `-pgx-rowto-missing=true`, `-skip-tests=false`
 - golangci-lint settings: `enabled` / `disabled` rule ID lists
 
+The standalone driver also supports the standard go/analysis driver
+flags: `-json` (JSON output for tooling), `-c=N` (context lines), and
+`-flags` (list all flags). They combine freely with pgxlint flags, e.g.
+`pgxlint -skip-tests=false -json ./...`.
+
 Speculative rules (`pgx-rowto-missing`, `pgx-tracer-missing`,
 `pgx-pool-stat-metrics`) are off by default; a rule joins the default
 set only after its false-positive rate is measured on a corpus of real

@@ -21,6 +21,22 @@ available through a standalone go/analysis driver for CI without golangci-lint.
 - **WHEN** the user runs the standalone pgxlint driver on a package
 - **THEN** diagnostics are reported in the go/analysis format
 
+### Requirement: Standalone driver CLI
+The standalone driver SHALL keep every standard go/analysis driver flag (`-json`,
+`-c`, `-flags`, `-fix`, per-analyzer toggles) working alongside the pgxlint
+configuration flags (`-<rule-id>`, `-skip-tests`, `-conn-allowlist`,
+`-external-call-packages`, `-phases`). Configuration flags SHALL be consumed by the
+driver before the analyzer set is built and SHALL never reach the go/analysis
+flag set.
+
+#### Scenario: JSON output
+- **WHEN** the user runs `pgxlint -json` on a package
+- **THEN** diagnostics are emitted as go/analysis JSON on stdout and the process exits with the driver exit code
+
+#### Scenario: Mixed configuration and driver flags
+- **WHEN** the user runs `pgxlint -skip-tests=false -c=2 ./...`
+- **THEN** the driver applies the configuration flag, honors the context flag, and reports no unknown-flag error
+
 ### Requirement: Plugin build compatibility
 The pgxlint module SHALL be built with the same Go toolchain and the same
 `golang.org/x/tools` version as the target golangci-lint binary; the supported
