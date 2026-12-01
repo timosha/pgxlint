@@ -66,6 +66,9 @@ The plugin must be built with the same Go toolchain and
 `golang.org/x/tools` version as the target golangci-lint binary — see
 the compatibility matrix in [.custom-gcl.yml](.custom-gcl.yml).
 
+To delegate the integration to an AI coding agent, copy the prompt from
+[Connecting pgxlint with an AI agent](#connecting-pgxlint-with-an-ai-agent).
+
 ## Configuration
 
 Every rule can be enabled or disabled individually:
@@ -79,6 +82,85 @@ Speculative rules (`pgx-rowto-missing`, `pgx-tracer-missing`,
 set only after its false-positive rate is measured on a corpus of real
 open-source pgx v5 projects
 ([docs/corpus-calibration.md](docs/corpus-calibration.md)).
+
+## Connecting pgxlint with an AI agent
+
+Copy the prompt below and give it to your coding agent in the repository
+you want to lint. It is self-contained: the agent does not need access to
+the pgxlint repository beyond the files it references.
+
+```text
+Integrate pgxlint (a static analyzer for jackc/pgx v5,
+https://github.com/timosha/pgxlint) into this repository.
+
+1. Check applicability
+   - Confirm the project imports github.com/jackc/pgx/v5 (including the
+     /pgxpool, /pgconn, and /pgtype subpackages). If it does not, stop and
+     report that pgxlint does not apply to this project.
+
+2. Pick the integration mode
+   - If the repository already configures golangci-lint v2 (.golangci.yml
+     with version: "2"), use the module plugin route:
+     a. Copy .custom-gcl.yml from the pgxlint repository to the repo root
+        and run `golangci-lint custom` to build a custom binary. The plugin
+        must be built with the same Go toolchain and golang.org/x/tools
+        version as the target golangci-lint; check the matrix in
+        .custom-gcl.yml before building.
+     b. Add the linter to .golangci.yml, merging into the existing linters
+        section instead of replacing other linters:
+          linters:
+            default: none
+            enable:
+              - pgxlint
+            settings:
+              custom:
+                pgxlint:
+                  type: module
+                  description: pgxlint - a linter for jackc/pgx v5
+                  settings:
+                    skip-tests: true
+                    conn-allowlist: []
+                    external-call-packages: []
+   - Otherwise use the standalone driver:
+     a. go install github.com/timosha/pgxlint/cmd/pgxlint@latest
+     b. Run `pgxlint ./...` from the module root.
+     c. Add the same command as a lint step to the existing CI workflow or
+        Makefile, following the repository's conventions.
+
+3. Configure rules
+   - The default rule set is enabled out of the box; do not disable any
+     rule before you have seen real findings.
+   - Speculative rules are off by default: pgx-rowto-missing,
+     pgx-tracer-missing, pgx-pool-stat-metrics. Enable them one at a time,
+     review what they report, and keep only those that are useful for this
+     codebase.
+   - Standalone driver flags: -<rule-id>=true|false for any rule (for
+     example -pgx-rowto-missing=true) and -skip-tests=false to include
+     _test.go files.
+   - golangci-lint: enabled / disabled rule ID lists under
+     settings.custom.pgxlint.settings.
+   - Use conn-allowlist for packages where a raw *pgx.Conn is intentional
+     and external-call-packages for packages whose calls inside an open
+     transaction are known to be safe.
+   - Rule descriptions, severities, and known false positives are listed
+     in docs/rules.md in the pgxlint repository.
+
+4. Triage findings
+   - Fix real problems first.
+   - For a confirmed false positive, disable that single rule or narrow it
+     with the allowlist settings, and leave a comment in the configuration
+     explaining why. Never disable the whole linter and never add blanket
+     nolint directives.
+   - If the existing code produces too many findings to fix in one pass,
+     report them and ask how to proceed instead of mass-disabling rules.
+
+5. Verify and report
+   - Run the linter and show the number of findings before and after your
+     changes.
+   - Make sure `go build ./...` and the existing tests still pass.
+   - Do not commit. Summarize the files you changed and the configuration
+     you chose.
+```
 
 ## Development
 
