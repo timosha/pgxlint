@@ -10,9 +10,25 @@ linter diagnostics MUST be in English. No Russian or any other language anywhere
 
 ## Project state
 
-- Research and planning phase: no Go code yet.
-- Plan: OpenSpec change `openspec/changes/add-pgx-rule-catalog/` (specs `lint-rules`,
-  `analyzer-core`, `pgbouncer-compat`, plus design and tasks).
+- Go module `github.com/timosha/pgxlint` (Go 1.27, `golang.org/x/tools` v0.52.0),
+  published at https://github.com/timosha/pgxlint (MIT). Releases: `v0.1.0`, `v0.2.0`
+  (complete P1 + P2 catalog), `v0.2.1` (standalone driver honors the standard
+  go/analysis flags: `-json`, `-c`, `-flags`).
+- OpenSpec change `openspec/changes/add-pgx-rule-catalog/` (specs `lint-rules`,
+  `analyzer-core`, `pgbouncer-compat`, plus design and tasks) is fully implemented
+  (all tasks in `tasks.md` are checked) and awaits archiving.
+- Implemented: phases P1 (pure AST) and P2 (SSA) — 22 rules, 3 of them off by default.
+  P3 (SQL-AST) and P4 (schema from migrations) are follow-up changes.
+- Layout: `internal/analysis` (rule registry, config, flag registration, `RouteArgs`),
+  `internal/registry` (links the rule packages; never imported by `internal/analysis`),
+  `internal/rules/<rule>` (self-registering rules + `analysistest` fixtures),
+  `internal/rules/rulesutil` and `internal/ssainfra` (shared helpers),
+  `cmd/pgxlint` (standalone driver), `plugin` (golangci-lint v2 module plugin).
+- `docs/rules.md` is generated from the registry: regenerate with
+  `UPDATE_DOCS=1 go test ./internal/registry/ -run TestDocsUpToDate`; the test fails
+  when it is stale.
+- CI (`.github/workflows/ci.yml`): build + tests, self-lint with dogfooding, and a
+  `golangci-lint custom` plugin-build job.
 
 ## OpenSpec workflow
 
@@ -55,6 +71,11 @@ linter diagnostics MUST be in English. No Russian or any other language anywhere
   version as the target golangci-lint binary; keep the compatibility matrix documented.
 - Analyzers run per package: rules must not rely on other packages' function bodies or
   module-wide state.
+- Never call `flag.Parse()` on `flag.CommandLine` in the standalone driver before
+  `multichecker.Main`: the standard go/analysis flags are registered inside it.
+  pgxlint configuration flags go through `analysis.RouteArgs` to a private flag set;
+  a new configuration flag must be known to `RouteArgs` (value-taking flags are
+  listed in `valueFlagNames`; a test enforces it).
 
 ## Verified pgx v5 facts (source: the pgx v5 sources)
 
@@ -72,6 +93,7 @@ linter diagnostics MUST be in English. No Russian or any other language anywhere
 ## Verification commands
 
 - `openspec validate "add-pgx-rule-catalog" --strict` — after any spec change.
-- `go build ./...` and `go test ./...` — after any code change (once the module exists).
+- `go build ./...`, `go test ./...`, and `golangci-lint run ./...` — after any code change.
 - Rule tests use `analysistest` with `// want` directives; every spec scenario maps to
   a test case.
+- Driver smoke tests live in `cmd/pgxlint` (build the binary; skipped with `-short`).
