@@ -2,8 +2,7 @@ version: "2"
 
 linters:
   default: standard
-
-issues:
-  exclude-dirs:
-    - testdata
-    - corpus
+  exclusions:
+    paths:
+      - testdata
+      - corpus
