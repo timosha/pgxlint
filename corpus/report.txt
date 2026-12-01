@@ -1,5 +1,73 @@
 == goose
 == pgx
+/Users/davagin/dev/pgxlint/corpus/pgx/batch.go:142:2: [pgx-conn-in-service] Medium: field conn of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/pgx/batch.go:312:2: [pgx-conn-in-service] Medium: field conn of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/pgx/batch.go:521:2: [pgx-conn-in-service] Medium: field conn of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/pgx/batch.go:604:42: [pgx-conn-in-service] Medium: parameter conn of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/pgx/conn.go:136:55: [pgx-conn-in-service] Medium: anonymous result of type *pgx.Conn in a service package (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/pgx/conn.go:146:94: [pgx-conn-in-service] Medium: anonymous result of type *pgx.Conn in a service package (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/pgx/conn.go:156:66: [pgx-conn-in-service] Medium: anonymous result of type *pgx.Conn in a service package (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/pgx/conn.go:244:56: [pgx-conn-in-service] Medium: result c of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/pgx/copy_from.go:110:2: [pgx-conn-in-service] Medium: field conn of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/pgx/derived_types.go:265:20: [pgx-conn-in-service] Medium: parameter c of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/pgx/named_args.go:26:55: [pgx-conn-in-service] Medium: parameter conn of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/pgx/named_args.go:35:62: [pgx-conn-in-service] Medium: parameter conn of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/pgx/named_args.go:43:63: [pgx-conn-in-service] Medium: parameter conn of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/pgx/rows.go:157:2: [pgx-conn-in-service] Medium: field conn of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/pgx/rows.go:372:30: [pgx-conn-in-service] Medium: anonymous result of type *pgx.Conn in a service package (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/pgx/tracer.go:116:2: [pgx-conn-in-service] Medium: field Conn of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/pgx/tx.go:196:2: [pgx-conn-in-service] Medium: field conn of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/pgx/tx.go:324:24: [pgx-conn-in-service] Medium: anonymous result of type *pgx.Conn in a service package (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/pgx/tx.go:425:39: [pgx-conn-in-service] Medium: anonymous result of type *pgx.Conn in a service package (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/pgx/pgxpool/conn.go:71:25: [pgx-conn-in-service] Medium: anonymous result of type *pgx.Conn in a service package (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/pgx/pgxpool/conn.go:119:23: [pgx-conn-in-service] Medium: anonymous result of type *pgx.Conn in a service package (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/pgx/pgxpool/pool.go:29:2: [pgx-conn-in-service] Medium: field conn of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/pgx/pgxpool/pool.go:115:2: [pgx-conn-in-service] Medium: field Conn of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/pgx/pgxpool/rows.go:21:25: [pgx-conn-in-service] Medium: anonymous result of type *pgx.Conn in a service package (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/pgx/pgxpool/rows.go:91:30: [pgx-conn-in-service] Medium: anonymous result of type *pgx.Conn in a service package (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/pgx/pgxpool/tracer.go:21:2: [pgx-conn-in-service] Medium: field Conn of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/pgx/pgxpool/tracer.go:32:2: [pgx-conn-in-service] Medium: field Conn of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/pgx/pgxpool/tx.go:81:22: [pgx-conn-in-service] Medium: anonymous result of type *pgx.Conn in a service package (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/pgx/tracelog/tracelog.go:174:58: [pgx-conn-in-service] Medium: parameter conn of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/pgx/tracelog/tracelog.go:182:56: [pgx-conn-in-service] Medium: parameter conn of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/pgx/tracelog/tracelog.go:205:58: [pgx-conn-in-service] Medium: parameter conn of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/pgx/tracelog/tracelog.go:211:58: [pgx-conn-in-service] Medium: parameter conn of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/pgx/tracelog/tracelog.go:233:56: [pgx-conn-in-service] Medium: parameter conn of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/pgx/tracelog/tracelog.go:258:61: [pgx-conn-in-service] Medium: parameter conn of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/pgx/tracelog/tracelog.go:266:59: [pgx-conn-in-service] Medium: parameter conn of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/pgx/tracelog/tracelog.go:335:60: [pgx-conn-in-service] Medium: parameter _ of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/pgx/tracelog/tracelog.go:343:58: [pgx-conn-in-service] Medium: parameter conn of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/pgx/tracelog/tracelog.go:404:46: [pgx-conn-in-service] Medium: parameter conn of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/pgx/multitracer/tracer.go:58:55: [pgx-conn-in-service] Medium: parameter conn of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/pgx/multitracer/tracer.go:66:53: [pgx-conn-in-service] Medium: parameter conn of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/pgx/multitracer/tracer.go:72:55: [pgx-conn-in-service] Medium: parameter conn of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/pgx/multitracer/tracer.go:80:55: [pgx-conn-in-service] Medium: parameter conn of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/pgx/multitracer/tracer.go:86:53: [pgx-conn-in-service] Medium: parameter conn of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/pgx/multitracer/tracer.go:92:58: [pgx-conn-in-service] Medium: parameter conn of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/pgx/multitracer/tracer.go:100:56: [pgx-conn-in-service] Medium: parameter conn of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/pgx/multitracer/tracer.go:106:57: [pgx-conn-in-service] Medium: parameter conn of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/pgx/multitracer/tracer.go:114:55: [pgx-conn-in-service] Medium: parameter conn of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/pgx/pgxtest/pgxtest.go:151:36: [pgx-conn-in-service] Medium: parameter conn of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/pgx/pgxtest/pgxtest.go:157:50: [pgx-conn-in-service] Medium: parameter conn of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/pgx/pgxtest/pgxtest.go:175:53: [pgx-conn-in-service] Medium: parameter conn of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/pgx/stdlib/sql.go:143:2: [pgx-conn-in-service] Medium: field Conn of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/pgx/stdlib/sql.go:419:2: [pgx-conn-in-service] Medium: field conn of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/pgx/stdlib/sql.go:437:23: [pgx-conn-in-service] Medium: anonymous result of type *pgx.Conn in a service package (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/pgx/pgconn/pgconn.go:463:18: [pgx-error-is-check] Medium: extract *pgconn.PgError with errors.As instead of a type assertion
+/Users/davagin/dev/pgxlint/corpus/pgx/examples/chat/main.go:43:12: [pgx-exec-in-loop] Medium: Exec inside a loop; use pgx.Batch or CopyFrom for bulk operations
+/Users/davagin/dev/pgxlint/corpus/pgx/pgxtest/pgxtest.go:132:12: [pgx-exec-in-loop] Medium: QueryRow inside a loop; use pgx.Batch or CopyFrom for bulk operations
+/Users/davagin/dev/pgxlint/corpus/pgx/examples/url_shortener/main.go:73:2: [pgx-pool-config] Low: pool configuration does not set MaxConns explicitly; the default max(4, runtime.NumCPU()) does not fit services
+/Users/davagin/dev/pgxlint/corpus/pgx/stdlib/sql_test.go:1162:13: [pgx-stdlib-import] High: sql.Open("pgx") requires a blank import of github.com/jackc/pgx/v5/stdlib; the driver may be registered in another package
+/Users/davagin/dev/pgxlint/corpus/pgx/stdlib/sql_test.go:1312:25: [pgx-stdlib-import] High: sql.Open("pgx") requires a blank import of github.com/jackc/pgx/v5/stdlib; the driver may be registered in another package
+/Users/davagin/dev/pgxlint/corpus/pgx/stdlib/sql_test.go:1318:13: [pgx-stdlib-import] High: sql.Open("pgx") requires a blank import of github.com/jackc/pgx/v5/stdlib; the driver may be registered in another package
 == river
+/Users/davagin/dev/pgxlint/corpus/river/internal/riverinternaltest/sharedtx/shared_tx.go:111:27: [pgx-conn-in-service] Medium: anonymous result of type *pgx.Conn in a service package (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/river/internal/riverinternaltest/sharedtx/shared_tx.go:182:31: [pgx-conn-in-service] Medium: anonymous result of type *pgx.Conn in a service package (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/river/internal/riverinternaltest/sharedtx/shared_tx.go:209:31: [pgx-conn-in-service] Medium: anonymous result of type *pgx.Conn in a service package (allowlist: cmd/..., */cmd/...)
 
 == rule totals
+  56 [pgx-conn-in-service]
+   3 [pgx-stdlib-import]
+   2 [pgx-exec-in-loop]
+   1 [pgx-pool-config]
+   1 [pgx-error-is-check]

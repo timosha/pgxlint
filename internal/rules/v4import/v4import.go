@@ -42,6 +42,9 @@ func run(pass *goa.Pass) {
 	var v5Spec *ast.ImportSpec
 
 	for _, file := range pass.Files {
+		if analysis.SkipTestFile(pass.Fset, file) {
+			continue
+		}
 		for _, spec := range file.Imports {
 			path := analysis.PkgOf(spec)
 			if analysis.IsPgxV4Import(path) {

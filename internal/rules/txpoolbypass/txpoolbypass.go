@@ -59,6 +59,9 @@ func run(pass *goa.Pass) {
 	}
 
 	for _, file := range pass.Files {
+		if analysis.SkipTestFile(pass.Fset, file) {
+			continue
+		}
 		for _, fn := range rulesutil.FindFuncDecls(file) {
 			checkFunc(pass, pkg, fn)
 		}
@@ -210,23 +213,6 @@ func isBeginCall(call *ssa.Call) bool {
 		return fn.Name() == "Begin"
 	}
 	return false
-}
-
-// isTxCloseCall reports whether the call is <tx>.Commit or <tx>.Rollback
-// on the given tx value.
-func isTxCloseCall(call *ssa.Call, tx ssa.Value) bool {
-	var name string
-	if call.Common().IsInvoke() {
-		name = call.Common().Method.Name()
-	} else if fn, ok := call.Common().Value.(*ssa.Function); ok && fn != nil {
-		name = fn.Name()
-	} else {
-		return false
-	}
-	if name != "Commit" && name != "Rollback" {
-		return false
-	}
-	return sameValue(call.Common().Value, tx)
 }
 
 // poolMethodOf returns the pool method name if the call is one of the

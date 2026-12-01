@@ -1,0 +1,46 @@
+package analysis
+
+import (
+	"bytes"
+	"fmt"
+)
+
+// RenderRulesMarkdown renders the rule catalog as markdown (used by the
+// registry docs test to keep docs/rules.md in sync with the registry).
+func RenderRulesMarkdown() string {
+	var buf bytes.Buffer
+	buf.WriteString("# pgxlint rule catalog\n\n")
+	buf.WriteString("Generated from the rule registry (internal/analysis); do not edit by hand.\n")
+	buf.WriteString("Regenerate with `UPDATE_DOCS=1 go test ./internal/registry/ -run TestDocsUpToDate`.\n\n")
+
+	for _, phase := range []Phase{Phase1, Phase2, Phase3, Phase4} {
+		var rules []*Rule
+		for _, r := range Rules() {
+			if r.Phase == phase {
+				rules = append(rules, r)
+			}
+		}
+		if len(rules) == 0 {
+			continue
+		}
+		fmt.Fprintf(&buf, "## %s\n\n", phase)
+		buf.WriteString("| Rule | Severity | Default | Description |\n")
+		buf.WriteString("|---|---|---|---|\n")
+		for _, r := range rules {
+			def := "on"
+			if r.OffByDefault {
+				def = "off"
+			}
+			fmt.Fprintf(&buf, "| [%s](%s) | %s | %s | %s |\n", r.ID, r.DocURL, r.Severity, def, r.Doc)
+		}
+		buf.WriteString("\n")
+	}
+
+	buf.WriteString("## Off-by-default policy\n\n")
+	buf.WriteString("Speculative rules (`pgx-rowto-missing`, `pgx-tracer-missing`, `pgx-pool-stat-metrics`,")
+	buf.WriteString(" and the deferred P3 rules `pgx-batch-atomicity`, `pgx-copyfrom-limits`)")
+	buf.WriteString(" never fire under the default configuration; enable them explicitly in the settings.\n\n")
+	buf.WriteString("Severity mechanics: one rule = one stable ID = exactly one severity;\n")
+	buf.WriteString("diagnostics carry the `[rule-id] Severity:` prefix.\n")
+	return buf.String()
+}

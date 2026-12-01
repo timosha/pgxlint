@@ -38,7 +38,9 @@ for project in "$CORPUS_DIR"/*/; do
     echo "   (does not compile; skipped)" >> "$REPORT"
     continue
   fi
-  ( cd "$project" && "$BIN" ./... >>"$REPORT" 2>/dev/null ) || true
+  # The go/analysis checker prints diagnostics to stderr (exit code 3
+  # when diagnostics are found); capture stderr into the report.
+  ( cd "$project" && "$BIN" ./... >>"$REPORT" 2>&1 ) || true
 done
 
 echo "" >> "$REPORT"

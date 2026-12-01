@@ -50,6 +50,9 @@ func run(pass *goa.Pass, cfg *analysis.Config) {
 	}
 
 	for _, file := range pass.Files {
+		if analysis.SkipTestFile(pass.Fset, file) {
+			continue
+		}
 		// Struct fields.
 		ast.Inspect(file, func(n ast.Node) bool {
 			st, ok := n.(*ast.StructType)

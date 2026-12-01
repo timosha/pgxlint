@@ -46,6 +46,9 @@ var pgxDriverNames = map[string]bool{"pgx": true, "pgx/v5": true}
 func run(pass *goa.Pass) {
 	hasBlankStdlib := false
 	for _, file := range pass.Files {
+		if analysis.SkipTestFile(pass.Fset, file) {
+			continue
+		}
 		for _, spec := range file.Imports {
 			path := analysis.PkgOf(spec)
 			if path == analysis.PathStdlib && spec.Name != nil && spec.Name.Name == "_" {

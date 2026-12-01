@@ -41,6 +41,9 @@ func newAnalyzer(cfg *analysis.Config) *goa.Analyzer {
 
 func run(pass *goa.Pass) {
 	for _, file := range pass.Files {
+		if analysis.SkipTestFile(pass.Fset, file) {
+			continue
+		}
 		ast.Inspect(file, func(n ast.Node) bool {
 			bin, ok := n.(*ast.BinaryExpr)
 			if !ok || (bin.Op != token.EQL && bin.Op != token.NEQ) {

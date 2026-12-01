@@ -29,20 +29,27 @@ func init() {
 }
 
 func newAnalyzer(cfg *analysis.Config) *goa.Analyzer {
+	// The P2 phase enables the wrapper suppression (design D6): a
+	// wrapper whose overwrites preserve the original error and return it
+	// is not flagged.
+	suppressWrappers := cfg.PhaseEnabled(analysis.Phase2)
 	return &goa.Analyzer{
 		Name: rulesutil.AnalyzerName(rule.ID),
 		Doc:  rule.Doc,
 		Run: func(pass *goa.Pass) (interface{}, error) {
-			run(pass)
+			run(pass, suppressWrappers)
 			return nil, nil
 		},
 	}
 }
 
-func run(pass *goa.Pass) {
+func run(pass *goa.Pass, suppressWrappers bool) {
 	for _, file := range pass.Files {
+		if analysis.SkipTestFile(pass.Fset, file) {
+			continue
+		}
 		for _, fn := range rulesutil.FindFuncDecls(file) {
-			checkFunc(pass, fn)
+			checkFunc(pass, fn, suppressWrappers)
 		}
 	}
 }
@@ -53,17 +60,119 @@ type scanDecl struct {
 	declPos  token.Pos
 }
 
-func checkFunc(pass *goa.Pass, fn *ast.FuncDecl) {
+func checkFunc(pass *goa.Pass, fn *ast.FuncDecl, suppressWrappers bool) {
 	scans := collectScanErrs(pass, fn.Body)
 	if len(scans) == 0 {
 		return
 	}
 	for _, sc := range scans {
 		if errOverwrittenBeforeCheck(pass, fn.Body, sc.errIdent.Name, sc.declPos) {
+			if suppressWrappers && wrapperSuppressed(pass, fn, fn.Body, sc.errIdent.Name, sc.declPos) {
+				continue
+			}
 			pass.Report(analysis.Diagnosticf(rule, sc.declPos,
 				"err from QueryRow(...).Scan is overwritten before its first check; the query error is lost"))
 		}
 	}
+}
+
+// wrapperSuppressed reports whether the flag is suppressed by the P2
+// wrapper mechanism: the function returns error, the err value (or a
+// rename) reaches a return statement, and every overwrite before the
+// first check preserves the original error (the RHS references err —
+// wrapping like fmt.Errorf("...: %w", err)).
+func wrapperSuppressed(pass *goa.Pass, fn *ast.FuncDecl, body *ast.BlockStmt, errName string, declPos token.Pos) bool {
+	// 1. The function returns error.
+	if !returnsError(fn) {
+		return false
+	}
+
+	// 2. The err value reaches a return (directly or via renames).
+	names := append([]string{errName}, rulesutil.RenamesOf(body, errName, 2)...)
+	returned := rulesutil.ReturnedIdents(body)
+	reachesReturn := false
+	for _, n := range names {
+		if returned[n] {
+			reachesReturn = true
+		}
+	}
+	if !reachesReturn {
+		return false
+	}
+
+	// 3. Every overwrite before the first check wraps the old err.
+	firstCheck := firstErrCheckPos(body, errName, declPos)
+	allWrap := true
+	ast.Inspect(body, func(n ast.Node) bool {
+		assign, ok := n.(*ast.AssignStmt)
+		if !ok {
+			return true
+		}
+		if assign.Pos() <= declPos {
+			return true
+		}
+		if firstCheck != token.NoPos && assign.Pos() >= firstCheck {
+			return true
+		}
+		for i, lhs := range assign.Lhs {
+			id, ok := lhs.(*ast.Ident)
+			if !ok || id.Name != errName {
+				continue
+			}
+			if i >= len(assign.Rhs) || !usesIdentInExpr(assign.Rhs[i], errName) {
+				allWrap = false
+			}
+		}
+		return allWrap
+	})
+	return allWrap
+}
+
+// returnsError reports whether the function declaration returns an
+// error value.
+func returnsError(fn *ast.FuncDecl) bool {
+	if fn.Type.Results == nil {
+		return false
+	}
+	for _, field := range fn.Type.Results.List {
+		t := field.Type
+		if id, ok := t.(*ast.Ident); ok && id.Name == "error" {
+			return true
+		}
+	}
+	return false
+}
+
+// firstErrCheckPos returns the position of the first exact check of
+// errName after declPos: an `err != nil` comparison, an
+// errors.Is/errors.As call, or a return statement propagating err.
+func firstErrCheckPos(body *ast.BlockStmt, errName string, declPos token.Pos) token.Pos {
+	first := token.NoPos
+	update := func(p token.Pos) {
+		if p > declPos && (first == token.NoPos || p < first) {
+			first = p
+		}
+	}
+	ast.Inspect(body, func(n ast.Node) bool {
+		switch e := n.(type) {
+		case *ast.IfStmt:
+			if isNilComparison(e.Cond, errName) {
+				update(e.Pos())
+			}
+		case *ast.CallExpr:
+			if isErrorCheckCall(e, errName) {
+				update(e.Pos())
+			}
+		case *ast.ReturnStmt:
+			for _, res := range e.Results {
+				if usesIdentInExpr(res, errName) {
+					update(e.Pos())
+				}
+			}
+		}
+		return true
+	})
+	return first
 }
 
 // collectScanErrs finds assignments of the form
@@ -144,19 +253,15 @@ func errOverwrittenBeforeCheck(pass *goa.Pass, body *ast.BlockStmt, errName stri
 			if !ok || id.Name != errName {
 				continue
 			}
-			// Only a plain overwrite counts (`err = ...`), not `err = fmt.Errorf(..., err)`
-			// where err appears on the RHS (wrapping reads the old value
-			// first — check RHS for a use of err).
-			rhs := assign.Rhs[i]
-			if containsIdent(rhs, errName) {
-				// The old err value is consumed: not a blind overwrite.
-				// Still check the specific case of wrapping — the check
-				// counts as a use only when err is USED, but the wrap
-				// discards the check; treat as overwrite (the value is
-				// replaced before being checked).
-				// Decision at P1: wrapping also counts as an overwrite —
-				// the original error text is lost without a check.
+			// Multi-value assignments (`conn, err := f()`) have fewer RHS
+			// expressions than LHS names — nothing to inspect there.
+			if i >= len(assign.Rhs) {
+				overwritten = true
+				return false
 			}
+			// Any reassignment before the first check counts; whether the
+			// reassignment preserves the original error (wrapping) is
+			// decided by the P2 wrapper suppression.
 			overwritten = true
 			return false
 		}
@@ -171,43 +276,42 @@ func errOverwrittenBeforeCheck(pass *goa.Pass, body *ast.BlockStmt, errName stri
 }
 
 // firstEventIsOverwrite reports whether the first use of errName after
-// declPos is a reassignment rather than a check.
+// declPos is a reassignment rather than a check. A check is exact (the
+// P2 refinement with type information): `err != nil` / `err == nil` in
+// an if condition, an errors.Is/errors.As call on err, or a return
+// statement propagating err. A bare mention (logging err) is a use, not
+// a check.
 func firstEventIsOverwrite(pass *goa.Pass, body *ast.BlockStmt, errName string, declPos token.Pos) bool {
 	firstOverwrite := token.NoPos
 	firstCheck := token.NoPos
+	updateCheck := func(p token.Pos) {
+		if p > declPos && (firstCheck == token.NoPos || p < firstCheck) {
+			firstCheck = p
+		}
+	}
 
 	ast.Inspect(body, func(n ast.Node) bool {
 		switch e := n.(type) {
 		case *ast.AssignStmt:
 			for _, lhs := range e.Lhs {
 				if id, ok := lhs.(*ast.Ident); ok && id.Name == errName && e.Pos() > declPos {
-					if isCheckContext(e) {
-						if firstCheck == token.NoPos || e.Pos() < firstCheck {
-							firstCheck = e.Pos()
-						}
-					} else if firstOverwrite == token.NoPos || e.Pos() < firstOverwrite {
+					if firstOverwrite == token.NoPos || e.Pos() < firstOverwrite {
 						firstOverwrite = e.Pos()
 					}
 				}
 			}
 		case *ast.IfStmt:
-			if usesIdentInExpr(e.Cond, errName) && e.Pos() > declPos {
-				if firstCheck == token.NoPos || e.Pos() < firstCheck {
-					firstCheck = e.Pos()
-				}
+			if isNilComparison(e.Cond, errName) {
+				updateCheck(e.Pos())
+			}
+		case *ast.CallExpr:
+			if isErrorCheckCall(e, errName) {
+				updateCheck(e.Pos())
 			}
 		case *ast.ReturnStmt:
 			for _, res := range e.Results {
 				if usesIdentInExpr(res, errName) && e.Pos() > declPos {
-					if firstCheck == token.NoPos || e.Pos() < firstCheck {
-						firstCheck = e.Pos()
-					}
-				}
-			}
-		case *ast.ExprStmt:
-			if call, ok := e.X.(*ast.CallExpr); ok && isErrCheckCall(pass, call, errName) && e.Pos() > declPos {
-				if firstCheck == token.NoPos || e.Pos() < firstCheck {
-					firstCheck = e.Pos()
+					updateCheck(e.Pos())
 				}
 			}
 		}
@@ -223,27 +327,53 @@ func firstEventIsOverwrite(pass *goa.Pass, body *ast.BlockStmt, errName string, 
 	return firstOverwrite < firstCheck
 }
 
-// isCheckContext reports whether the assignment is `err = nil` inside an
-// if statement initializer (`if err = ...; err != nil`) — still an
-// overwrite of err before a check, but the check is inline. Treated as a
-// check because err is tested immediately.
-func isCheckContext(assign *ast.AssignStmt) bool {
-	// Handled via IfStmt: an assignment in an if initializer is always
-	// followed by the condition check in the same statement. Detect by
-	// looking at the parent is not possible in Inspect; conservatively,
-	// assignments to err with a call RHS that includes err on the LHS of
-	// an if are checked inline. Simplification: `err = x` where x is not
-	// nil is an overwrite; the IfStmt branch records checks separately.
+// isNilComparison reports whether the expression is
+// `errName != nil` / `errName == nil` (or mirrored).
+func isNilComparison(expr ast.Expr, errName string) bool {
+	bin, ok := expr.(*ast.BinaryExpr)
+	if !ok || (bin.Op != token.NEQ && bin.Op != token.EQL) {
+		return false
+	}
+	x, xOK := bin.X.(*ast.Ident)
+	y, yOK := bin.Y.(*ast.Ident)
+	if xOK && yOK && x.Name == errName && y.Name == "nil" {
+		return true
+	}
+	if xOK && yOK && x.Name == "nil" && y.Name == errName {
+		return true
+	}
 	return false
 }
 
-// isErrCheckCall reports whether the call is a check of err
-// (errors.Is/errwrap helpers whose arguments mention errName).
-func isErrCheckCall(pass *goa.Pass, call *ast.CallExpr, errName string) bool {
-	for _, arg := range call.Args {
-		if usesIdentInExpr(arg, errName) {
+// isErrorCheckCall reports whether the call is errors.Is(errName, ...),
+// errors.As(errName, ...), or a test assert helper
+// (require/assert.NoError(t, errName)) — the corpus-measured check
+// pattern of test suites.
+func isErrorCheckCall(call *ast.CallExpr, errName string) bool {
+	if len(call.Args) == 0 {
+		return false
+	}
+	if sel, ok := call.Fun.(*ast.SelectorExpr); ok && (sel.Sel.Name == "Is" || sel.Sel.Name == "As") {
+		if argID, ok := call.Args[0].(*ast.Ident); ok && argID.Name == errName {
 			return true
 		}
+	}
+	if isAssertNoErrorCall(call) {
+		for _, arg := range call.Args {
+			if usesIdentInExpr(arg, errName) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// isAssertNoErrorCall reports whether the call is a NoError-style assert
+// helper (require.NoError, assert.NoError, ...).
+func isAssertNoErrorCall(call *ast.CallExpr) bool {
+	switch fn := call.Fun.(type) {
+	case *ast.SelectorExpr:
+		return fn.Sel.Name == "NoError" || fn.Sel.Name == "NoErrorf"
 	}
 	return false
 }
@@ -258,9 +388,4 @@ func usesIdentInExpr(expr ast.Expr, errName string) bool {
 		return !found
 	})
 	return found
-}
-
-// containsIdent reports whether the expression references errName.
-func containsIdent(expr ast.Expr, errName string) bool {
-	return usesIdentInExpr(expr, errName)
 }

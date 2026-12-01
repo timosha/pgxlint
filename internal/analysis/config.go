@@ -25,6 +25,18 @@ type Config struct {
 	// transaction are flagged by pgx-external-call-in-tx; default: net/http
 	// and known Redis clients, plus user-provided gRPC packages.
 	ExternalCallPackages []string
+	// SkipTests skips _test.go files (nil means skip: the test-heavy
+	// patterns — table-driven setup loops, require-based checks — dominate
+	// the false-positive profile, measured on the corpus).
+	SkipTests *bool
+}
+
+// SkipTestsEnabled reports whether test files are skipped (default true).
+func (c *Config) SkipTestsEnabled() bool {
+	if c.SkipTests == nil {
+		return true
+	}
+	return *c.SkipTests
 }
 
 // DefaultConnAllowlist is the default allowlist for pgx-conn-in-service.

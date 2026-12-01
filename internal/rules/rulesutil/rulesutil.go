@@ -6,6 +6,7 @@ import (
 
 	"github.com/timosha/pgxlint/internal/analysis"
 	goa "golang.org/x/tools/go/analysis"
+	"golang.org/x/tools/go/ssa"
 )
 
 // TxDecl describes a transaction variable opened by Begin in a function.
@@ -73,31 +74,36 @@ func ReturnedIdents(body *ast.BlockStmt) map[string]bool {
 	return m
 }
 
-// IsRollbackOn reports whether call is `<txName>.Rollback(...)`.
-func IsRollbackOn(call *ast.CallExpr, txName string) bool {
+// IsSelectorCallOn reports whether call is `<recvName>.<method>(...)`.
+func IsSelectorCallOn(call *ast.CallExpr, recvName, method string) bool {
 	sel, ok := call.Fun.(*ast.SelectorExpr)
-	if !ok || sel.Sel.Name != "Rollback" {
+	if !ok || sel.Sel.Name != method {
 		return false
 	}
 	id, ok := sel.X.(*ast.Ident)
-	return ok && id.Name == txName
+	return ok && id.Name == recvName
 }
 
-// DeferredRollback reports whether the body defers a Rollback call on
-// txName, directly or inside a deferred closure.
-func DeferredRollback(body *ast.BlockStmt, txName string) bool {
+// IsRollbackOn reports whether call is `<txName>.Rollback(...)`.
+func IsRollbackOn(call *ast.CallExpr, txName string) bool {
+	return IsSelectorCallOn(call, txName, "Rollback")
+}
+
+// DeferredSelectorCall reports whether the body defers a call of method
+// on recvName, directly or inside a deferred closure.
+func DeferredSelectorCall(body *ast.BlockStmt, recvName, method string) bool {
 	found := false
 	ast.Inspect(body, func(n ast.Node) bool {
 		deferStmt, ok := n.(*ast.DeferStmt)
 		if !ok {
 			return true
 		}
-		if IsRollbackOn(deferStmt.Call, txName) {
+		if IsSelectorCallOn(deferStmt.Call, recvName, method) {
 			found = true
 		}
 		if closure, ok := deferStmt.Call.Fun.(*ast.FuncLit); ok {
 			ast.Inspect(closure.Body, func(cn ast.Node) bool {
-				if call, ok := cn.(*ast.CallExpr); ok && IsRollbackOn(call, txName) {
+				if call, ok := cn.(*ast.CallExpr); ok && IsSelectorCallOn(call, recvName, method) {
 					found = true
 				}
 				return true
@@ -106,6 +112,67 @@ func DeferredRollback(body *ast.BlockStmt, txName string) bool {
 		return true
 	})
 	return found
+}
+
+// DeferredRollback reports whether the body defers a Rollback call on
+// txName, directly or inside a deferred closure.
+func DeferredRollback(body *ast.BlockStmt, txName string) bool {
+	return DeferredSelectorCall(body, txName, "Rollback")
+}
+
+// HasSelectorCall reports whether the body contains any call of method
+// on recvName (deferred or not).
+func HasSelectorCall(body *ast.BlockStmt, recvName, method string) bool {
+	found := false
+	ast.Inspect(body, func(n ast.Node) bool {
+		call, ok := n.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+		if IsSelectorCallOn(call, recvName, method) {
+			found = true
+		}
+		return !found
+	})
+	return found
+}
+
+// RenamesOf collects identifiers assigned from srcName (one level of
+// `x := srcName`), up to depth levels.
+func RenamesOf(body *ast.BlockStmt, srcName string, depth int) []string {
+	if depth <= 0 {
+		return nil
+	}
+	var names []string
+	ast.Inspect(body, func(n ast.Node) bool {
+		assign, ok := n.(*ast.AssignStmt)
+		if !ok || len(assign.Lhs) != 1 || len(assign.Rhs) != 1 {
+			return true
+		}
+		if id, ok := assign.Rhs[0].(*ast.Ident); ok && id.Name == srcName {
+			if lhs, ok := assign.Lhs[0].(*ast.Ident); ok && lhs.Name != "_" && lhs.Name != srcName {
+				names = append(names, lhs.Name)
+				names = append(names, RenamesOf(body, lhs.Name, depth-1)...)
+			}
+		}
+		return true
+	})
+	return names
+}
+
+// SsaFuncFor finds the SSA function corresponding to an AST declaration
+// by package member name (synthetic functions excluded); nil when the
+// function has no SSA body.
+func SsaFuncFor(pkg *ssa.Package, fn *ast.FuncDecl) *ssa.Function {
+	if pkg == nil {
+		return nil
+	}
+	if m := pkg.Members[fn.Name.Name]; m != nil {
+		if f, ok := m.(*ssa.Function); ok && f.Synthetic == "" {
+			return f
+		}
+	}
+	return nil
 }
 
 // UsesBeginFunc reports whether the body calls pgx.BeginFunc or

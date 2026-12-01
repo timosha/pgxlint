@@ -40,6 +40,9 @@ func newAnalyzer(cfg *analysis.Config) *goa.Analyzer {
 
 func run(pass *goa.Pass) {
 	for _, file := range pass.Files {
+		if analysis.SkipTestFile(pass.Fset, file) {
+			continue
+		}
 		for _, fn := range rulesutil.FindFuncDecls(file) {
 			checkFunc(pass, fn)
 		}
@@ -61,15 +64,21 @@ func checkFunc(pass *goa.Pass, fn *ast.FuncDecl) {
 }
 
 // txUsedBeforeErrCheck reports whether a method call on the tx variable
-// occurs before the first check of the err variable paired with it in
-// the Begin assignment.
+// (or a rename of it — the P2 refinement) occurs before the first exact
+// check of the err variable paired with it in the Begin assignment.
 func txUsedBeforeErrCheck(body *ast.BlockStmt, tx rulesutil.TxDecl) bool {
 	errName := errNameOf(tx.Assign)
 	if errName == "" {
 		return false
 	}
 	firstCheck := firstErrCheckPos(body, errName, tx.Assign.Pos())
-	firstUse := firstTxUsePos(body, tx.Ident.Name, tx.Assign.Pos())
+	txNames := append([]string{tx.Ident.Name}, rulesutil.RenamesOf(body, tx.Ident.Name, 2)...)
+	firstUse := token.NoPos
+	for _, name := range txNames {
+		if p := firstTxUsePos(body, name, tx.Assign.Pos()); p != token.NoPos && (firstUse == token.NoPos || p < firstUse) {
+			firstUse = p
+		}
+	}
 	if firstUse == token.NoPos {
 		return false
 	}
@@ -91,30 +100,90 @@ func errNameOf(assign *ast.AssignStmt) string {
 	return id.Name
 }
 
-// firstErrCheckPos returns the position of the first `if err != nil`-style
-// check of errName after declPos (if conditions, return statements).
+// firstErrCheckPos returns the position of the first exact check of
+// errName after declPos: an `err != nil` / `err == nil` comparison in an
+// if condition, an errors.Is/errors.As call on err, or a return
+// statement propagating err. A bare mention (e.g. logging err) does not
+// count — the P2 refinement with type information.
 func firstErrCheckPos(body *ast.BlockStmt, errName string, declPos token.Pos) token.Pos {
 	first := token.NoPos
+	update := func(p token.Pos) {
+		if p > declPos && (first == token.NoPos || p < first) {
+			first = p
+		}
+	}
 	ast.Inspect(body, func(n ast.Node) bool {
 		switch e := n.(type) {
 		case *ast.IfStmt:
-			if usesIdent(e.Cond, errName) && e.Pos() > declPos {
-				if first == token.NoPos || e.Pos() < first {
-					first = e.Pos()
-				}
+			if isNilComparison(e.Cond, errName) {
+				update(e.Pos())
+			}
+		case *ast.CallExpr:
+			if isErrorCheckCall(e, errName) {
+				update(e.Pos())
 			}
 		case *ast.ReturnStmt:
 			for _, res := range e.Results {
-				if usesIdent(res, errName) && e.Pos() > declPos {
-					if first == token.NoPos || e.Pos() < first {
-						first = e.Pos()
-					}
+				if usesIdent(res, errName) {
+					update(e.Pos())
 				}
 			}
 		}
 		return true
 	})
 	return first
+}
+
+// isNilComparison reports whether the expression is
+// `errName != nil` / `errName == nil` (or mirrored).
+func isNilComparison(expr ast.Expr, errName string) bool {
+	bin, ok := expr.(*ast.BinaryExpr)
+	if !ok || (bin.Op != token.NEQ && bin.Op != token.EQL) {
+		return false
+	}
+	x, xOK := bin.X.(*ast.Ident)
+	y, yOK := bin.Y.(*ast.Ident)
+	if xOK && yOK && x.Name == errName && y.Name == "nil" {
+		return true
+	}
+	if xOK && yOK && x.Name == "nil" && y.Name == errName {
+		return true
+	}
+	return false
+}
+
+// isErrorCheckCall reports whether the call is errors.Is(errName, ...),
+// errors.As(errName, ...), or a test assert helper
+// (require/assert.NoError(t, errName)) — the corpus-measured check
+// pattern of test suites.
+func isErrorCheckCall(call *ast.CallExpr, errName string) bool {
+	if len(call.Args) == 0 {
+		return false
+	}
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	if ok && (sel.Sel.Name == "Is" || sel.Sel.Name == "As") {
+		if argID, ok := call.Args[0].(*ast.Ident); ok && argID.Name == errName {
+			return true
+		}
+	}
+	if isAssertNoErrorCall(call) {
+		for _, arg := range call.Args {
+			if usesIdent(arg, errName) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// isAssertNoErrorCall reports whether the call is a NoError-style assert
+// helper (require.NoError, assert.NoError, t.NoError, ...).
+func isAssertNoErrorCall(call *ast.CallExpr) bool {
+	switch fn := call.Fun.(type) {
+	case *ast.SelectorExpr:
+		return fn.Sel.Name == "NoError" || fn.Sel.Name == "NoErrorf"
+	}
+	return false
 }
 
 // firstTxUsePos returns the position of the first method call on txName

@@ -3,6 +3,7 @@ package analysis
 import (
 	"flag"
 	"fmt"
+	"strconv"
 
 	goa "golang.org/x/tools/go/analysis"
 )
@@ -17,6 +18,7 @@ import (
 // implementation tasks.
 func NewAnalyzers(cfg *Config) []*goa.Analyzer {
 	cfg.normalize()
+	SetSkipTestFiles(cfg.SkipTestsEnabled())
 	var out []*goa.Analyzer
 	for _, r := range allRules {
 		if r.NewAnalyzer == nil {
@@ -49,6 +51,14 @@ func RegisterFlags(fs *flag.FlagSet, cfg *Config) {
 		fs.BoolVar(defOn, rule.ID, def, fmt.Sprintf("enable rule %s (default %t)", rule.ID, def))
 		ruleFlagTargets[rule.ID] = defOn
 	}
+	fs.BoolFunc("skip-tests", "skip _test.go files (default true)", func(s string) error {
+		v, err := strconv.ParseBool(s)
+		if err != nil {
+			return fmt.Errorf("invalid skip-tests value %q: %w", s, err)
+		}
+		cfg.SkipTests = &v
+		return nil
+	})
 	fs.Func("conn-allowlist", "comma-separated package path patterns where *pgx.Conn is allowed (pgx-conn-in-service)", func(s string) error {
 		cfg.ConnAllowlist = ParseFlagList(s)
 		return nil

@@ -44,6 +44,9 @@ func runP2(pass *goa.Pass) {
 	}
 
 	for _, file := range pass.Files {
+		if analysis.SkipTestFile(pass.Fset, file) {
+			continue
+		}
 		for _, fn := range rulesutil.FindFuncDecls(file) {
 			checkFuncP2(pass, pkg, fn)
 		}

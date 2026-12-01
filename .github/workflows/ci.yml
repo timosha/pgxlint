@@ -35,3 +35,54 @@ jobs:
             echo "pgx dependency detected (design decision D9 violated)" >&2
             exit 1
           fi
+
+  self-lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - name: golangci-lint
+        uses: golangci/golangci-lint-action@v8
+        with:
+          version: v2.15.0
+
+      - name: Dogfood (pgxlint on pgxlint)
+        run: |
+          go build -o pgxlint-bin ./cmd/pgxlint
+          ./pgxlint-bin ./cmd/... ./plugin/... ./internal/...
+
+  plugin-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - name: Install golangci-lint
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/HEAD/install.sh | sh -s -- -b "$(go env GOPATH)/bin" v2.15.0
+
+      - name: Build custom golangci-lint with the pgxlint plugin
+        run: golangci-lint custom
+
+      - name: Verify the plugin loads
+        run: |
+          cat > /tmp/gcl-plugin-test.yml <<'EOF'
+          version: "2"
+          linters:
+            default: none
+            enable:
+              - pgxlint
+            settings:
+              custom:
+                pgxlint:
+                  type: module
+                  description: pgxlint - a linter for jackc/pgx v5
+          EOF
+          ./custom-gcl run -c /tmp/gcl-plugin-test.yml ./cmd/... ./plugin/...

@@ -40,6 +40,9 @@ func newAnalyzer(cfg *analysis.Config) *goa.Analyzer {
 
 func run(pass *goa.Pass) {
 	for _, file := range pass.Files {
+		if analysis.SkipTestFile(pass.Fset, file) {
+			continue
+		}
 		for _, fn := range rulesutil.FindFuncDecls(file) {
 			checkFunc(pass, fn)
 		}

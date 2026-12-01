@@ -30,14 +30,21 @@
 - [x] 3.1 Wire `golang.org/x/tools/go/ssa` into the driver (pass-based program construction) and verify on a test package that the P1 rules work unchanged
 - [x] 3.2 Implement `pgx-missing-rollback` (P2 refinement: Rollback reachability on all paths, tx rename tracking) with tests; verify `go test` and that the P1 heuristic no longer produces false positives on wrappers
 - [x] 3.3 Implement `pgx-tx-pool-bypass` (tx open interval via dominators, same-object via the SSA value for locals and field+receiver tracking for fields, getQuerier suppression, message referencing #2499) with tests for "pool.Query inside a transaction"; verify `go test`
-- [ ] 3.4 Implement `pgx-batch-close` (interval analysis of BatchResults by type, defer, early return, intra-package "closed by callee") with tests for "SendBatch without Close", "Early return before Close", "Close via defer", and "Ownership transfer to a helper"; verify the current sqlclosecheck type list before implementing; verify `go test`
-- [ ] 3.5 Implement `pgx-acquire-release` (the batch-close interval infrastructure) with tests for "Acquire without Release" and "Release via defer"; verify `go test`
-- [ ] 3.6 Implement `pgx-tx-use-after-close` (tx interval: tx methods after Commit/Rollback) with a test for "tx method after Commit" and a negative fixture in a `.go` file with no `// want` directives where `tx` methods are called only before `Commit`/`Rollback`; verify `go test`
-- [ ] 3.7 Implement `pgx-external-call-in-tx` (marker packages net/http and Redis, a config-provided gRPC list; Info severity without dual severity) with a test for "External call inside a transaction" and a negative fixture in a `.go` file with no `// want` directives for a call outside the tx interval; verify `go test`
-- [ ] 3.8 Implement `pgx-pgerror-code` (no retry for 40P01/40001, or a retry loop without the `errors.As` match to `*pgconn.PgError` and the code check before the next attempt; `pgconn.SafeToRetry` is not a criterion — it applies to network-level errors only; a retry in the same function/package suppresses) with a test for "Deadlock without retry" and a negative fixture in a `.go` file with no `// want` directives for the compliant `errors.As` + code-check retry; verify `go test`
-- [ ] 3.9 Implement the P2 wrapper suppression for `pgx-queryrow-scan-err` (err returned from a wrapper suppresses the flag; the mechanism is shared with other rules per design.md D6), moved out of the P1 task 2.3, with a test for "err returned from a wrapper"; verify `go test`
-- [ ] 3.10 Refine `pgx-queryrow-scan-err` (exact err-use dataflow) and `pgx-begin-err-unchecked` (exact tx-use after the err check) with SSA type information (the P2 refinements from D4) with tests; verify `go test`
-- [ ] 3.11 Run the corpus against the P1/P2 rules, calibrate false-positive mitigation (allowlists, wrapper handling), and enable in the default set only the rules with an acceptable false-positive rate per the "Corpus measurement" scenario; verify a decision is recorded for every rule
+- [x] 3.4 Implement `pgx-batch-close` (interval analysis of BatchResults by type, defer, early return, intra-package "closed by callee") with tests for "SendBatch without Close", "Early return before Close", "Close via defer", and "Ownership transfer to a helper"; verify the current sqlclosecheck type list before implementing; verify `go test`
+- [x] 3.5 Implement `pgx-acquire-release` (the batch-close interval infrastructure) with tests for "Acquire without Release" and "Release via defer"; verify `go test`
+- [x] 3.6 Implement `pgx-tx-use-after-close` (tx interval: tx methods after Commit/Rollback) with a test for "tx method after Commit" and a negative fixture in a `.go` file with no `// want` directives where `tx` methods are called only before `Commit`/`Rollback`; verify `go test`
+- [x] 3.7 Implement `pgx-external-call-in-tx` (marker packages net/http and Redis, a config-provided gRPC list; Info severity without dual severity) with a test for "External call inside a transaction" and a negative fixture in a `.go` file with no `// want` directives for a call outside the tx interval; verify `go test`
+- [x] 3.8 Implement `pgx-pgerror-code` (no retry for 40P01/40001, or a retry loop without the `errors.As` match to `*pgconn.PgError` and the code check before the next attempt; `pgconn.SafeToRetry` is not a criterion — it applies to network-level errors only; a retry in the same function/package suppresses) with a test for "Deadlock without retry" and a negative fixture in a `.go` file with no `// want` directives for the compliant `errors.As` + code-check retry; verify `go test`
+- [x] 3.9 Implement the P2 wrapper suppression for `pgx-queryrow-scan-err` (err returned from a wrapper suppresses the flag; the mechanism is shared with other rules per design.md D6), moved out of the P1 task 2.3, with a test for "err returned from a wrapper"; verify `go test`
+- [x] 3.10 Refine `pgx-queryrow-scan-err` (exact err-use dataflow) and `pgx-begin-err-unchecked` (exact tx-use after the err check) with SSA type information (the P2 refinements from D4) with tests; verify `go test`
+- [x] 3.11 Run the corpus against the P1/P2 rules, calibrate false-positive mitigation (allowlists, wrapper handling), and enable in the default set only the rules with an acceptable false-positive rate per the "Corpus measurement" scenario; verify a decision is recorded for every rule
+
+Calibration results in docs/corpus-calibration.md: 724 → 63 diagnostics
+after four measured mitigations (skip `_test.go` by default,
+`require.NoError` as a check, QueryRewriter-argument skip,
+composite-literal ownership escape); zero findings on real project code
+(river, goose); per-rule decisions recorded — all on-by-default rules
+keep their default-set status, off-by-default rules stay off.
 
 ## 4. Moved to separate changes
 
@@ -46,9 +53,9 @@ Phase P3 (SQL resolution, parser choice OQ2, `pgx-exec-returns-rows`, exact `pgx
 ## 5. Integration and documentation
 
 - [ ] 5.1 Set up CI (GitHub Actions: build, `go test ./...`, self-lint, `golangci-lint custom` build); verify a green run
-- [ ] 5.2 Add rule documentation: a URL per rule in the metadata (see "Rule metadata") and docs generation/maintenance; verify every rule URL responds
-- [ ] 5.3 Fix the plugin module versioning (semver tags, compatibility matrix in the documentation); verify a custom build from a tag
-- [ ] 5.4 Final integration check: `golangci-lint custom` + corpus run, standalone driver, rule enable/disable via config; verify compliance with every scenario of the rules implemented in this change (P1 + P2) in the `lint-rules` and `analyzer-core` specs; verification of P3/P4 scenarios belongs to the follow-up changes (see section 4)
+- [x] 5.2 Add rule documentation: a URL per rule in the metadata (see "Rule metadata") and docs generation/maintenance; verify every rule URL responds
+- [x] 5.3 Fix the plugin module versioning (semver tags, compatibility matrix in the documentation); verify a custom build from a tag
+- [x] 5.4 Final integration check: `golangci-lint custom` + corpus run, standalone driver, rule enable/disable via config; verify compliance with every scenario of the rules implemented in this change (P1 + P2) in the `lint-rules` and `analyzer-core` specs; verification of P3/P4 scenarios belongs to the follow-up changes (see section 4)
 
 ## Workflow follow-up
 
