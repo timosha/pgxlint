@@ -52,7 +52,7 @@ Phase P3 (SQL resolution, parser choice OQ2, `pgx-exec-returns-rows`, exact `pgx
 
 ## 5. Integration and documentation
 
-- [ ] 5.1 Set up CI (GitHub Actions: build, `go test ./...`, self-lint, `golangci-lint custom` build); verify a green run
+- [x] 5.1 Set up CI (GitHub Actions: build, `go test ./...`, self-lint, `golangci-lint custom` build); verify a green run
 - [x] 5.2 Add rule documentation: a URL per rule in the metadata (see "Rule metadata") and docs generation/maintenance; verify every rule URL responds
 - [x] 5.3 Fix the plugin module versioning (semver tags, compatibility matrix in the documentation); verify a custom build from a tag
 - [x] 5.4 Final integration check: `golangci-lint custom` + corpus run, standalone driver, rule enable/disable via config; verify compliance with every scenario of the rules implemented in this change (P1 + P2) in the `lint-rules` and `analyzer-core` specs; verification of P3/P4 scenarios belongs to the follow-up changes (see section 4)
