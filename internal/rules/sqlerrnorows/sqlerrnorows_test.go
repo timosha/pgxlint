@@ -1,0 +1,26 @@
+package sqlerrnorows
+
+import (
+	"testing"
+
+	"github.com/timosha/pgxlint/internal/analysis"
+	"golang.org/x/tools/go/analysis/analysistest"
+)
+
+func TestRule(t *testing.T) {
+	cfg := &analysis.Config{}
+	a := newAnalyzer(cfg)
+	analysistest.Run(t, analysistest.TestData(), a, "a", "b")
+}
+
+func TestRuleMetadata(t *testing.T) {
+	if rule.ID != "pgx-sql-errnorows" {
+		t.Errorf("ID = %s", rule.ID)
+	}
+	if rule.Severity != analysis.SeverityHigh {
+		t.Errorf("severity = %s", rule.Severity)
+	}
+	if rule.Phase != analysis.Phase1 {
+		t.Errorf("phase = %s", rule.Phase)
+	}
+}
