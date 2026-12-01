@@ -1,0 +1,37 @@
+# golangci-lint v2 module plugin configuration for pgxlint.
+#
+# Compatibility matrix (pgxlint is built with the same Go toolchain and the
+# same golang.org/x/tools version as the target golangci-lint binary):
+#
+# | golangci-lint | Go toolchain | golang.org/x/tools | pgxlint go.mod |
+# |---------------|--------------|--------------------|----------------|
+# | v2.15.0       | go1.27.x     | v0.52.0            | go 1.27        |
+#
+# The local golangci-lint v2.15.0 binary is built with go1.27.3 and depends
+# on golang.org/x/tools v0.52.0. pgxlint pins go 1.27 and x/tools v0.53.0;
+# when `golangci-lint custom` reports an x/tools version conflict, align
+# pgxlint's x/tools require to the golangci-lint version listed here and
+# update this matrix.
+version: v2.15.0
+plugins:
+  - module: github.com/timosha/pgxlint
+    import: github.com/timosha/pgxlint/plugin
+    path: ./
+
+# After building with `golangci-lint custom`, enable the linter in the
+# project's .golangci.yml:
+#
+#   linters:
+#     default: none
+#     enable:
+#       - pgxlint
+#     settings:
+#       custom:
+#         pgxlint:
+#           type: module
+#           description: pgxlint - a linter for jackc/pgx v5
+#           settings:
+#             disabled: []               # rule IDs to disable
+#             enabled: []                # rule IDs to enable (off-by-default rules)
+#             conn-allowlist: []         # pgx-conn-in-service package patterns
+#             external-call-packages: [] # pgx-external-call-in-tx markers
