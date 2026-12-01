@@ -1,0 +1,13 @@
+# IDE
+.idea/
+
+# local agent/tool state
+.opencode/
+opencode.json
+
+# cloned corpus projects (fetched by scripts/fetch-corpus.sh)
+corpus/*/
+
+# build artifacts
+/custom-gcl
+/pgxlint
