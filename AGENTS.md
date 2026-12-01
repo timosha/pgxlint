@@ -14,9 +14,10 @@ linter diagnostics MUST be in English. No Russian or any other language anywhere
   published at https://github.com/timosha/pgxlint (MIT). Releases: `v0.1.0`, `v0.2.0`
   (complete P1 + P2 catalog), `v0.2.1` (standalone driver honors the standard
   go/analysis flags: `-json`, `-c`, `-flags`).
-- OpenSpec change `openspec/changes/add-pgx-rule-catalog/` (specs `lint-rules`,
-  `analyzer-core`, `pgbouncer-compat`, plus design and tasks) is fully implemented
-  (all tasks in `tasks.md` are checked) and awaits archiving.
+- OpenSpec change `add-pgx-rule-catalog` is archived at
+  `openspec/changes/archive/2026-12-01-add-pgx-rule-catalog/`; its delta specs are synced
+  into the main specs `openspec/specs/{analyzer-core,lint-rules,pgbouncer-compat}/spec.md`,
+  which are now the source of truth for behavior.
 - Implemented: phases P1 (pure AST) and P2 (SSA) — 22 rules, 3 of them off by default.
   P3 (SQL-AST) and P4 (schema from migrations) are follow-up changes.
 - Layout: `internal/analysis` (rule registry, config, flag registration, `RouteArgs`),
@@ -39,8 +40,10 @@ linter diagnostics MUST be in English. No Russian or any other language anywhere
 - Spec format: every `### Requirement:` has at least one `#### Scenario:` with
   `- **WHEN**` / `- **THEN**`; one behavior per requirement; descriptions under 500
   characters.
-- After editing any artifact run `openspec validate "add-pgx-rule-catalog" --strict`
-  and keep it clean (zero warnings).
+- New work goes into a new OpenSpec change (the archived `add-pgx-rule-catalog` is read-only
+  history): `openspec new change <name>`, then `openspec validate "<name>" --strict` after
+  editing any artifact and keep it clean (zero warnings).
+- After any spec change run `openspec validate --specs` as well.
 
 ## Rule catalog rules
 
@@ -92,7 +95,8 @@ linter diagnostics MUST be in English. No Russian or any other language anywhere
 
 ## Verification commands
 
-- `openspec validate "add-pgx-rule-catalog" --strict` — after any spec change.
+- `openspec validate "<change-name>" --strict` and `openspec validate --specs` — after any
+  spec change.
 - `go build ./...`, `go test ./...`, and `golangci-lint run ./...` — after any code change.
 - Rule tests use `analysistest` with `// want` directives; every spec scenario maps to
   a test case.
