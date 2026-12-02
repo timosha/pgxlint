@@ -1,4 +1,24 @@
+== cloudnative-pg
+== crowdsec
+
 == goose
+== harbor
+   (Go module in src/, analyzed from there)
+   (partial: ./... does not fully resolve; analyzing 542 loadable packages)
+== hydra
+== nakama
+/Users/davagin/dev/pgxlint/corpus/nakama/migrate/migrate.go:53:53: [pgx-conn-in-service] Medium: parameter db of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/nakama/migrate/migrate.go:82:57: [pgx-conn-in-service] Medium: parameter db of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/nakama/migrate/migrate.go:104:73: [pgx-conn-in-service] Medium: parameter db of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/nakama/migrate/migrate.go:119:75: [pgx-conn-in-service] Medium: parameter db of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/nakama/migrate/migrate.go:134:75: [pgx-conn-in-service] Medium: parameter db of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/nakama/migrate/migrate.go:154:77: [pgx-conn-in-service] Medium: parameter db of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/nakama/migrate/migrate.go:227:83: [pgx-conn-in-service] Medium: parameter db of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/nakama/server/api_test.go:186:13: [pgx-stdlib-import] High: sql.Open("pgx") requires a blank import of github.com/jackc/pgx/v5/stdlib; the driver may be registered in another package
+== openfga
+/Users/davagin/dev/pgxlint/corpus/openfga/pkg/storage/postgres/pgxpool_iter_query.go:22:15: [pgx-rows-close-missing] High: rows from Query are never closed: an early return leaves the connection held; add defer rows.Close()
+/Users/davagin/dev/pgxlint/corpus/openfga/pkg/storage/postgres/pgxpool_iter_query.go:42:15: [pgx-rows-close-missing] High: rows from Query are never closed: an early return leaves the connection held; add defer rows.Close()
+/Users/davagin/dev/pgxlint/corpus/openfga/pkg/storage/postgres/postgres.go:1288:2: [pgx-rows-err-missing] High: rows.Next() loop never checks rows.Err(): an early network error silently truncates the result set
 == pgx
 /Users/davagin/dev/pgxlint/corpus/pgx/batch.go:142:2: [pgx-conn-in-service] Medium: field conn of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
 /Users/davagin/dev/pgxlint/corpus/pgx/batch.go:312:2: [pgx-conn-in-service] Medium: field conn of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
@@ -57,6 +77,15 @@
 /Users/davagin/dev/pgxlint/corpus/pgx/examples/chat/main.go:43:12: [pgx-exec-in-loop] Medium: Exec inside a loop; use pgx.Batch or CopyFrom for bulk operations
 /Users/davagin/dev/pgxlint/corpus/pgx/pgxtest/pgxtest.go:132:12: [pgx-exec-in-loop] Medium: QueryRow inside a loop; use pgx.Batch or CopyFrom for bulk operations
 /Users/davagin/dev/pgxlint/corpus/pgx/examples/url_shortener/main.go:73:2: [pgx-pool-config] Low: pool configuration does not set MaxConns explicitly; the default max(4, runtime.NumCPU()) does not fit services
+/Users/davagin/dev/pgxlint/corpus/pgx/batch.go:243:13: [pgx-rows-close-missing] High: rows from Query are never closed: an early return leaves the connection held; add defer rows.Close()
+/Users/davagin/dev/pgxlint/corpus/pgx/batch.go:450:13: [pgx-rows-close-missing] High: rows from Query are never closed: an early return leaves the connection held; add defer rows.Close()
+/Users/davagin/dev/pgxlint/corpus/pgx/batch.go:548:13: [pgx-rows-close-missing] High: rows from Query are never closed: an early return leaves the connection held; add defer rows.Close()
+/Users/davagin/dev/pgxlint/corpus/pgx/conn.go:941:13: [pgx-rows-close-missing] High: rows from Query are never closed: an early return leaves the connection held; add defer rows.Close()
+/Users/davagin/dev/pgxlint/corpus/pgx/conn.go:1432:13: [pgx-rows-close-missing] High: rows from Query are never closed: an early return leaves the connection held; add defer rows.Close()
+/Users/davagin/dev/pgxlint/corpus/pgx/tx.go:294:13: [pgx-rows-close-missing] High: rows from Query are never closed: an early return leaves the connection held; add defer rows.Close()
+/Users/davagin/dev/pgxlint/corpus/pgx/tx.go:399:13: [pgx-rows-close-missing] High: rows from Query are never closed: an early return leaves the connection held; add defer rows.Close()
+/Users/davagin/dev/pgxlint/corpus/pgx/pgxpool/pool.go:807:15: [pgx-rows-close-missing] High: rows from Query are never closed: an early return leaves the connection held; add defer rows.Close()
+/Users/davagin/dev/pgxlint/corpus/pgx/examples/todo/main.go:74:13: [pgx-rows-close-missing] High: rows from Query are never closed: an early return leaves the connection held; add defer rows.Close()
 /Users/davagin/dev/pgxlint/corpus/pgx/stdlib/sql_test.go:1162:13: [pgx-stdlib-import] High: sql.Open("pgx") requires a blank import of github.com/jackc/pgx/v5/stdlib; the driver may be registered in another package
 /Users/davagin/dev/pgxlint/corpus/pgx/stdlib/sql_test.go:1312:25: [pgx-stdlib-import] High: sql.Open("pgx") requires a blank import of github.com/jackc/pgx/v5/stdlib; the driver may be registered in another package
 /Users/davagin/dev/pgxlint/corpus/pgx/stdlib/sql_test.go:1318:13: [pgx-stdlib-import] High: sql.Open("pgx") requires a blank import of github.com/jackc/pgx/v5/stdlib; the driver may be registered in another package
@@ -64,10 +93,101 @@
 /Users/davagin/dev/pgxlint/corpus/river/internal/riverinternaltest/sharedtx/shared_tx.go:111:27: [pgx-conn-in-service] Medium: anonymous result of type *pgx.Conn in a service package (allowlist: cmd/..., */cmd/...)
 /Users/davagin/dev/pgxlint/corpus/river/internal/riverinternaltest/sharedtx/shared_tx.go:182:31: [pgx-conn-in-service] Medium: anonymous result of type *pgx.Conn in a service package (allowlist: cmd/..., */cmd/...)
 /Users/davagin/dev/pgxlint/corpus/river/internal/riverinternaltest/sharedtx/shared_tx.go:209:31: [pgx-conn-in-service] Medium: anonymous result of type *pgx.Conn in a service package (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/river/internal/riverinternaltest/sharedtx/shared_tx.go:79:15: [pgx-rows-close-missing] High: rows from Query are never closed: an early return leaves the connection held; add defer rows.Close()
+== spicedb
+/Users/davagin/dev/pgxlint/corpus/spicedb/internal/datastore/postgres/common/interceptor.go:129:31: [pgx-conn-in-service] Medium: anonymous result of type *pgx.Conn in a service package (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/spicedb/internal/datastore/postgres/common/pgx.go:61:107: [pgx-conn-in-service] Medium: anonymous result of type *pgx.Conn in a service package (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/spicedb/internal/datastore/postgres/common/pgx.go:194:63: [pgx-conn-in-service] Medium: parameter conn of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/spicedb/internal/datastore/postgres/common/pgx.go:202:61: [pgx-conn-in-service] Medium: parameter conn of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/spicedb/internal/datastore/postgres/migrations/driver.go:27:2: [pgx-conn-in-service] Medium: field db of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/spicedb/internal/datastore/postgres/migrations/driver.go:60:42: [pgx-conn-in-service] Medium: anonymous result of type *pgx.Conn in a service package (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/spicedb/internal/datastore/crdb/pool/node_id.go:55:13: [pgx-conn-in-service] Medium: parameter conn of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/spicedb/internal/datastore/crdb/pool/pool.go:148:55: [pgx-conn-in-service] Medium: parameter conn of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/spicedb/internal/datastore/crdb/pool/pool.go:268:26: [pgx-conn-in-service] Medium: parameter conn of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/spicedb/internal/datastore/crdb/pool/pool.go:387:24: [pgx-conn-in-service] Medium: parameter conn of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/spicedb/internal/datastore/crdb/migrations/driver.go:27:2: [pgx-conn-in-service] Medium: field db of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/spicedb/internal/datastore/crdb/migrations/driver.go:66:31: [pgx-conn-in-service] Medium: anonymous result of type *pgx.Conn in a service package (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/spicedb/internal/datastore/crdb/migrations/zz_migration.0004_add_caveats.go:29:41: [pgx-conn-in-service] Medium: parameter conn of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/spicedb/internal/datastore/crdb/migrations/zz_migration.0005_remove_stats_table.go:20:44: [pgx-conn-in-service] Medium: parameter conn of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/spicedb/internal/datastore/crdb/migrations/zz_migration.0006_add_relationship_counters_table.go:27:56: [pgx-conn-in-service] Medium: parameter conn of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/spicedb/internal/datastore/crdb/migrations/zz_migration.0007_add_integrity_relationtuple_table.go:36:47: [pgx-conn-in-service] Medium: parameter conn of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/spicedb/internal/datastore/crdb/migrations/zz_migration.0008_add_transaction_metadata_table.go:51:55: [pgx-conn-in-service] Medium: parameter conn of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/spicedb/internal/datastore/crdb/migrations/zz_migration.0009_add_expiration_support.go:36:48: [pgx-conn-in-service] Medium: parameter conn of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/spicedb/internal/datastore/crdb/migrations/zz_migration.0010_add_schema_tables.go:33:47: [pgx-conn-in-service] Medium: parameter conn of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/spicedb/internal/datastore/postgres/migrations/zz_migration.0011_backfill_xid_add_indices.go:124:18: [pgx-exec-in-loop] Medium: Exec inside a loop; use pgx.Batch or CopyFrom for bulk operations
+/Users/davagin/dev/pgxlint/corpus/spicedb/internal/datastore/postgres/migrations/zz_migration.0011_backfill_xid_add_indices.go:142:18: [pgx-exec-in-loop] Medium: Exec inside a loop; use pgx.Batch or CopyFrom for bulk operations
+/Users/davagin/dev/pgxlint/corpus/spicedb/internal/datastore/postgres/migrations/zz_migration.0011_backfill_xid_add_indices.go:142:93: [pgx-exec-in-loop] Medium: Exec inside a loop; use pgx.Batch or CopyFrom for bulk operations
+/Users/davagin/dev/pgxlint/corpus/spicedb/internal/datastore/postgres/migrations/zz_migration.0011_backfill_xid_add_indices.go:151:18: [pgx-exec-in-loop] Medium: Exec inside a loop; use pgx.Batch or CopyFrom for bulk operations
+/Users/davagin/dev/pgxlint/corpus/spicedb/internal/datastore/postgres/postgres.go:576:16: [pgx-exec-in-loop] Medium: Exec inside a loop; use pgx.Batch or CopyFrom for bulk operations
+/Users/davagin/dev/pgxlint/corpus/spicedb/internal/datastore/postgres/postgres.go:144:2: [pgx-pool-config] Low: pool configuration does not set MaxConns explicitly; the default max(4, runtime.NumCPU()) does not fit services
+/Users/davagin/dev/pgxlint/corpus/spicedb/internal/datastore/crdb/crdb.go:76:2: [pgx-pool-config] Low: pool configuration does not set MaxConns explicitly; the default max(4, runtime.NumCPU()) does not fit services
+/Users/davagin/dev/pgxlint/corpus/spicedb/internal/datastore/crdb/crdb.go:91:2: [pgx-pool-config] Low: pool configuration does not set MaxConns explicitly; the default max(4, runtime.NumCPU()) does not fit services
+/Users/davagin/dev/pgxlint/corpus/spicedb/internal/datastore/crdb/caveat.go:98:3: [pgx-rows-err-missing] High: rows.Next() loop never checks rows.Err(): an early network error silently truncates the result set
+/Users/davagin/dev/pgxlint/corpus/spicedb/internal/datastore/crdb/partitioner.go:112:3: [pgx-rows-err-missing] High: rows.Next() loop never checks rows.Err(): an early network error silently truncates the result set
+/Users/davagin/dev/pgxlint/corpus/spicedb/internal/datastore/crdb/stats.go:85:3: [pgx-rows-err-missing] High: rows.Next() loop never checks rows.Err(): an early network error silently truncates the result set
+
+== teleport
+/Users/davagin/dev/pgxlint/corpus/teleport/lib/backend/pgbk/common/utils.go:39:72: [pgx-conn-in-service] Medium: anonymous result of type *pgx.Conn in a service package (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/teleport/lib/backend/pgbk/background.go:231:55: [pgx-conn-in-service] Medium: parameter conn of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/teleport/lib/srv/db/postgres/connector.go:249:54: [pgx-conn-in-service] Medium: anonymous result of type *pgx.Conn in a service package (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/teleport/lib/srv/db/postgres/connector.go:343:58: [pgx-conn-in-service] Medium: anonymous result of type *pgx.Conn in a service package (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/teleport/lib/srv/db/postgres/objects.go:120:83: [pgx-conn-in-service] Medium: anonymous result of type *pgx.Conn in a service package (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/teleport/lib/srv/db/postgres/schema.go:45:94: [pgx-conn-in-service] Medium: parameter conn of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/teleport/lib/srv/db/postgres/schema.go:85:41: [pgx-conn-in-service] Medium: parameter conn of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/teleport/lib/srv/db/postgres/users.go:46:98: [pgx-conn-in-service] Medium: anonymous result of type *pgx.Conn in a service package (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/teleport/lib/srv/db/postgres/users.go:51:98: [pgx-conn-in-service] Medium: anonymous result of type *pgx.Conn in a service package (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/teleport/lib/srv/db/postgres/users.go:409:86: [pgx-conn-in-service] Medium: parameter conn of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/teleport/lib/srv/db/postgres/users.go:429:59: [pgx-conn-in-service] Medium: parameter conn of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/teleport/lib/srv/db/postgres/users.go:477:81: [pgx-conn-in-service] Medium: parameter conn of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/teleport/lib/srv/db/postgres/users.go:489:84: [pgx-conn-in-service] Medium: parameter conn of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/teleport/lib/backend/pgbk/background.go:62:17: [pgx-exec-in-loop] Medium: Exec inside a loop; use pgx.Batch or CopyFrom for bulk operations
+/Users/davagin/dev/pgxlint/corpus/teleport/lib/events/pgevents/pgevents.go:363:16: [pgx-exec-in-loop] Medium: Exec inside a loop; use pgx.Batch or CopyFrom for bulk operations
+/Users/davagin/dev/pgxlint/corpus/teleport/lib/srv/db/postgres/users.go:500:16: [pgx-exec-in-loop] Medium: Exec inside a loop; use pgx.Batch or CopyFrom for bulk operations
+/Users/davagin/dev/pgxlint/corpus/teleport/lib/backend/pgbk/pgbk.go:150:2: [pgx-pool-config] Low: pool configuration does not set MaxConns explicitly; the default max(4, runtime.NumCPU()) does not fit services
+/Users/davagin/dev/pgxlint/corpus/teleport/lib/backend/pgbk/pgbk.go:161:2: [pgx-pool-config] Low: pool configuration does not set MaxConns explicitly; the default max(4, runtime.NumCPU()) does not fit services
+/Users/davagin/dev/pgxlint/corpus/teleport/lib/events/pgevents/pgevents.go:142:2: [pgx-pool-config] Low: pool configuration does not set MaxConns explicitly; the default max(4, runtime.NumCPU()) does not fit services
+/Users/davagin/dev/pgxlint/corpus/teleport/lib/client/db/postgres/mcp/mcp.go:238:2: [pgx-pool-config] Low: pool configuration does not set MaxConnLifetimeJitter; jitter prevents a thundering herd on mass reconnect
+/Users/davagin/dev/pgxlint/corpus/teleport/lib/client/db/postgres/mcp/mcp.go:160:15: [pgx-rows-close-missing] High: rows from Query are never closed: an early return leaves the connection held; add defer rows.Close()
+/Users/davagin/dev/pgxlint/corpus/teleport/lib/client/db/postgres/mcp/mcp.go:190:2: [pgx-rows-err-missing] High: rows.Next() loop never checks rows.Err(): an early network error silently truncates the result set
+/Users/davagin/dev/pgxlint/corpus/teleport/lib/backend/pgbk/background.go:151:12: [pgx-placeholder-count] High: SQL contains 0 placeholders but the call passes 1 arguments
+/Users/davagin/dev/pgxlint/corpus/teleport/lib/backend/pgbk/background.go:166:15: [pgx-placeholder-count] High: SQL contains 0 placeholders but the call passes 1 arguments
+/Users/davagin/dev/pgxlint/corpus/teleport/lib/backend/pgbk/background.go:196:15: [pgx-placeholder-count] High: SQL contains 1 placeholders but the call passes 2 arguments
+   (66 analyzer skips on packages with type errors)
+
+== temporal
+/Users/davagin/dev/pgxlint/corpus/temporal/common/persistence/sql/sqlplugin/postgresql/driver/pgx.go:62:45: [pgx-conn-in-service] Medium: parameter conn of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/temporal/common/persistence/sql/sqlplugin/postgresql/driver/pgx.go:71:16: [pgx-error-is-check] Medium: extract *pgconn.PgError with errors.As instead of a type assertion
+/Users/davagin/dev/pgxlint/corpus/temporal/common/persistence/sql/sqlplugin/postgresql/driver/pgx.go:76:15: [pgx-error-is-check] Medium: extract *pgconn.PgError with errors.As instead of a type assertion
+/Users/davagin/dev/pgxlint/corpus/temporal/common/persistence/sql/sqlplugin/postgresql/driver/pgx.go:81:16: [pgx-error-is-check] Medium: extract *pgconn.PgError with errors.As instead of a type assertion
+/Users/davagin/dev/pgxlint/corpus/temporal/common/persistence/sql/sqlplugin/postgresql/driver/pgx.go:86:15: [pgx-error-is-check] Medium: extract *pgconn.PgError with errors.As instead of a type assertion
+   (33 analyzer skips on packages with type errors)
+
+== zitadel
+   (partial: ./... does not fully resolve; analyzing 225 loadable packages)
+/Users/davagin/dev/pgxlint/corpus/zitadel/backend/v3/storage/database/dialect/postgres/migration/migrations.go:12:35: [pgx-conn-in-service] Medium: parameter conn of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/zitadel/internal/eventstore/v3/eventstore.go:167:51: [pgx-conn-in-service] Medium: parameter conn of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/zitadel/internal/eventstore/v3/eventstore.go:177:50: [pgx-conn-in-service] Medium: parameter conn of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)
+/Users/davagin/dev/pgxlint/corpus/zitadel/internal/eventstore/v3/push_without_func.go:94:3: [pgx-pgerror-code] Medium: SQLSTATE 40P01/40001 handled without a retry; deadlock and serialization failures are recoverable — retry the transaction
+/Users/davagin/dev/pgxlint/corpus/zitadel/backend/v3/storage/database/dialect/postgres/config.go:66:3: [pgx-pool-config] Low: pool configuration does not set MaxConns explicitly; the default max(4, runtime.NumCPU()) does not fit services
+/Users/davagin/dev/pgxlint/corpus/zitadel/internal/database/cockroach/crdb.go:78:2: [pgx-pool-config] Low: pool configuration does not set MaxConnLifetimeJitter; jitter prevents a thundering herd on mass reconnect
+/Users/davagin/dev/pgxlint/corpus/zitadel/internal/database/postgres/pg.go:87:3: [pgx-pool-config] Low: pool configuration does not set MaxConns explicitly; the default max(4, runtime.NumCPU()) does not fit services
+/Users/davagin/dev/pgxlint/corpus/zitadel/internal/database/postgres/pg.go:111:3: [pgx-pool-config] Low: pool configuration does not set MaxConnLifetimeJitter; jitter prevents a thundering herd on mass reconnect
+/Users/davagin/dev/pgxlint/corpus/zitadel/internal/database/postgres/pg.go:190:4: [pgx-pool-config] Low: pool configuration does not set MaxConns explicitly; the default max(4, runtime.NumCPU()) does not fit services
+/Users/davagin/dev/pgxlint/corpus/zitadel/backend/v3/storage/database/dialect/postgres/conn.go:36:15: [pgx-rows-close-missing] High: rows from Query are never closed: an early return leaves the connection held; add defer rows.Close()
+/Users/davagin/dev/pgxlint/corpus/zitadel/backend/v3/storage/database/dialect/postgres/pool.go:44:15: [pgx-rows-close-missing] High: rows from Query are never closed: an early return leaves the connection held; add defer rows.Close()
+/Users/davagin/dev/pgxlint/corpus/zitadel/backend/v3/storage/database/dialect/postgres/tx.go:49:15: [pgx-rows-close-missing] High: rows from Query are never closed: an early return leaves the connection held; add defer rows.Close()
+/Users/davagin/dev/pgxlint/corpus/zitadel/internal/eventstore/handler/v2/init_postgres_test.go:20:13: [pgx-stdlib-import] High: sql.Open("pgx") requires a blank import of github.com/jackc/pgx/v5/stdlib; the driver may be registered in another package
+/Users/davagin/dev/pgxlint/corpus/zitadel/internal/eventstore/handler/v2/state_set_postgres_test.go:23:13: [pgx-stdlib-import] High: sql.Open("pgx") requires a blank import of github.com/jackc/pgx/v5/stdlib; the driver may be registered in another package
+   (308 analyzer skips on packages with type errors)
+
 
 == rule totals
-  56 [pgx-conn-in-service]
-   3 [pgx-stdlib-import]
-   2 [pgx-exec-in-loop]
-   1 [pgx-pool-config]
-   1 [pgx-error-is-check]
+  99 [pgx-conn-in-service]
+  16 [pgx-rows-close-missing]
+  13 [pgx-pool-config]
+  10 [pgx-exec-in-loop]
+   6 [pgx-stdlib-import]
+   5 [pgx-rows-err-missing]
+   5 [pgx-error-is-check]
+   3 [pgx-placeholder-count]
+   1 [pgx-pgerror-code]
