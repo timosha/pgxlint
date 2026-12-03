@@ -58,6 +58,10 @@ the default configuration.
 | pgx-rowto-missing | off-by-default | Stays off-by-default until measured with the rule enabled |
 | pgx-tracer-missing | off-by-default | Stays off-by-default until measured with the rule enabled |
 | pgx-pool-stat-metrics | off-by-default | Stays off-by-default until measured with the rule enabled |
+| pgx-rows-err-missing | 5 — genuine unchecked `rows.Err()` loops (spicedb 3, openfga 1, teleport 1) | Default set (High); genuine silent-truncation risks |
+| pgx-rows-close-missing | 2 after the ownership-transfer semantics — 1 genuine leak (the pgx todo example), 1 helper-close false positive (teleport) | Default set (High) |
+| pgx-namedargs-mix | 0 | Default set (Medium) |
+| pgx-tx-pool-bypass | 0 after calibration, including the Begin/BeginTx/BeginFunc extension | Default set (High) |
 
 ## Expanded corpus run (2026-12, 13 projects)
 
@@ -88,15 +92,17 @@ is tallied into a single note instead of being repeated per diagnostic.
 | harbor | 0 | partial: 542 loadable packages (generated REST stubs absent from the clone); the pgx code lives in `lib/orm` and `common/dao`, fully covered |
 | hydra | 0 | |
 | nakama | 8 | 7 `pgx-conn-in-service` in the `migrate/` package, 1 `pgx-stdlib-import` in a test |
-| openfga | 3 | 2 `pgx-rows-close-missing` (ownership-returning wrappers), 1 `pgx-rows-err-missing` |
-| pgx | 69 | the driver repository itself (self-check baseline) |
-| river | 4 | known test-helper findings from the original run |
+| openfga | 1 | 1 `pgx-rows-err-missing`; the 2 `pgx-rows-close-missing` ownership-returning wrappers are suppressed by the ownership-transfer semantics |
+| pgx | 61 | the driver repository itself (self-check baseline); 8 ownership-returning wrappers and 1 in-package collector call are no longer reported |
+| river | 3 | the SharedTx `Query` wrapper finding is suppressed by the ownership-transfer semantics |
 | spicedb | 30 | mostly `pgx-conn-in-service` (19), incl. `migrations/` packages and a custom crdb pool wrapper |
 | teleport | 25 | `pgx-conn-in-service` (13) in the Postgres proxy internals |
 | temporal | 5 | driver adapter: 4 `pgx-error-is-check`, 1 `pgx-conn-in-service` |
-| zitadel | 14 | partial: 225 loadable packages; pool config (5), rows-close wrappers (3) |
+| zitadel | 11 | partial: 225 loadable packages; pool config (5); the 3 rows-close wrappers are suppressed by the ownership-transfer semantics |
 
-Total: 158 diagnostics, 89 of them outside the pgx driver repository.
+Total: 144 diagnostics after the ownership-transfer semantics for
+`pgx-rows-close-missing` (the initial expanded run reported 158), 83 of them
+outside the pgx driver repository.
 
 ### False-positive classes found on the expanded corpus
 
@@ -107,12 +113,18 @@ Total: 158 diagnostics, 89 of them outside the pgx driver repository.
    (`cmd/...`, `*/cmd/...`) does not cover migration directories.
    Follow-up: extend the default allowlist with migration packages
    (spec + rule change).
-2. **Rows ownership transfer** (`pgx-rows-close-missing`; ~7 findings:
-   zitadel `conn.go`/`pool.go`/`tx.go` wrappers, openfga
-   `pgxConnConnection.Query`, teleport, river test helper): functions
-   that return `pgx.Rows` to the caller transfer the close duty — the
-   same escape already implemented for batches via composite literals.
-   Follow-up: suppress when the rows value is returned directly.
+2. **Rows ownership transfer** (`pgx-rows-close-missing`; 14 findings in the
+   initial expanded run: zitadel `conn.go`/`pool.go`/`tx.go` wrappers,
+   openfga, teleport, river's SharedTx, and the pgx driver's own
+   `Query`/`QueryRow` wrappers): functions that return `pgx.Rows` to the
+   caller transfer the close duty — the same escape already implemented for
+   batches via composite literals. Resolved in extend-lint-rule-catalog:
+   `pgx-rows-close-missing` now treats a return, a composite-literal or
+   field store, and a channel send as ownership transfer (design D8). Of
+   the original 16 findings only 2 remain: 1 genuine leak (the pgx todo
+   example) and 1 documented false positive (teleport `mcp.go`: rows closed
+   in a same-package helper, invisible at P1; mitigation
+   `defer rows.Close()`).
 3. **Indirect pool configuration** (`pgx-pool-config`; 12 findings):
    spicedb configures pools through `ConfigurePgx(opts)`, teleport and
    zitadel build pool configs from application settings, so `MaxConns`
@@ -145,9 +157,13 @@ Total: 158 diagnostics, 89 of them outside the pgx driver repository.
 On the expanded 13-project corpus the on-by-default rules keep an
 acceptable false-positive profile: zero findings on five projects
 (cloudnative-pg, crowdsec, goose, harbor, hydra), and the bulk of the
-remaining findings falls into five identified false-positive classes
-(migration packages, rows ownership transfer, indirect pool
-configuration, pgx-native error assertions, cross-package driver
-registration) with concrete follow-ups. The genuine findings concentrate
-in `pgx-rows-err-missing`, which justifies its High severity. The
-off-by-default rules keep their status per the lint-rules spec.
+remaining findings falls into four identified false-positive classes
+(migration packages, indirect pool configuration, pgx-native error
+assertions, cross-package driver registration) with concrete follow-ups.
+The fifth class, rows ownership transfer, was resolved by the
+ownership-transfer semantics of `pgx-rows-close-missing`: 14 findings
+disappeared, leaving one genuine leak and one documented helper-close
+false positive. The genuine findings concentrate in
+`pgx-rows-err-missing` (5 unchecked `rows.Err()` loops), which justifies
+its High severity. No rule moves to off-by-default. The off-by-default
+rules keep their status per the lint-rules spec.

@@ -21,5 +21,5 @@ func collectRows(ctx context.Context, pool *pgxpool.Pool) ([]User, error) {
 		return nil, err
 	}
 	defer rows.Close()
-	return pgx.CollectRows[User, pgx.RowScanner](rows, pgx.RowToStructByPos[User])
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[User])
 }

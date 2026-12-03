@@ -70,8 +70,8 @@ func (c *Conn) Query(ctx context.Context, sql string, args ...any) (Rows, error)
 }
 func (c *Conn) QueryRow(ctx context.Context, sql string, args ...any) Row { return nil }
 func (c *Conn) SendBatch(ctx context.Context, b *Batch) BatchResults      { return nil }
-func (c *Conn) Close(ctx context.Context) error                          { return nil }
-func (c *Conn) Ping(ctx context.Context) error                           { return nil }
+func (c *Conn) Close(ctx context.Context) error                           { return nil }
+func (c *Conn) Ping(ctx context.Context) error                            { return nil }
 
 type TxOptions struct{}
 
@@ -149,12 +149,34 @@ type RowScanner interface {
 type RowToFunc[T any] func(row CollectableRow) (T, error)
 
 // CollectRows mirrors pgx.CollectRows.
-func CollectRows[T any, R RowScanner](rows Rows, fn RowToFunc[T]) ([]T, error) {
+func CollectRows[T any](rows Rows, fn RowToFunc[T]) ([]T, error) {
 	return nil, nil
+}
+
+// AppendRows mirrors pgx.AppendRows.
+func AppendRows[T any, S ~[]T](slice S, rows Rows, fn RowToFunc[T]) (S, error) {
+	return slice, nil
 }
 
 // RowTo mirrors pgx.RowTo.
 func RowTo[T any](row CollectableRow) (T, error) {
 	var zero T
 	return zero, nil
+}
+
+// CollectOneRow mirrors pgx.CollectOneRow.
+func CollectOneRow[T any](rows Rows, fn RowToFunc[T]) (T, error) {
+	var zero T
+	return zero, nil
+}
+
+// CollectExactlyOneRow mirrors pgx.CollectExactlyOneRow.
+func CollectExactlyOneRow[T any](rows Rows, fn RowToFunc[T]) (T, error) {
+	var zero T
+	return zero, nil
+}
+
+// ForEachRow mirrors pgx.ForEachRow.
+func ForEachRow(rows Rows, scans []any, fn func() error) (CommandTag, error) {
+	return "", nil
 }

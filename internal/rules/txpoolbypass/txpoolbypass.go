@@ -1,7 +1,7 @@
 // Package txpoolbypass implements the pgx-tx-pool-bypass rule: inside
 // the interval of an open transaction, Query/QueryRow/Exec/SendBatch/
-// CopyFrom called on the same pool object is a self-deadlock risk
-// (pgx #2499).
+// CopyFrom/Begin called on the same pool object, or pgx.BeginFunc/
+// pgx.BeginTxFunc on the same pool, is a self-deadlock risk (pgx #2499).
 package txpoolbypass
 
 import (
@@ -20,7 +20,7 @@ var rule = &analysis.Rule{
 	ID:       "pgx-tx-pool-bypass",
 	Severity: analysis.SeverityHigh,
 	Phase:    analysis.Phase2,
-	Doc:      "pool Query/QueryRow/Exec/SendBatch/CopyFrom inside an open transaction on the same pool (pgx #2499)",
+	Doc:      "pool Query/QueryRow/Exec/SendBatch/CopyFrom/Begin on the same pool inside an open transaction (pgx #2499)",
 	DocURL:   "https://github.com/jackc/pgx/issues/2499",
 }
 
@@ -50,6 +50,8 @@ var poolMethods = map[string]bool{
 	"Exec":      true,
 	"SendBatch": true,
 	"CopyFrom":  true,
+	"Begin":     true,
+	"BeginTx":   true,
 }
 
 func run(pass *goa.Pass) {
@@ -164,6 +166,11 @@ func checkFunc(pass *goa.Pass, pkg *ssa.Package, fn *ast.FuncDecl) {
 				if m == "" {
 					continue
 				}
+				// The Begin call that opened this interval does not
+				// flag itself (a block dominates itself).
+				if cv, ok := callFirstResult(ssaFn, call); ok && cv == txVal {
+					continue
+				}
 				recv := poolReceiverOf(call)
 				if recv == nil || !sameValue(recv, poolVal) {
 					continue
@@ -204,44 +211,88 @@ func renamedFrom(body *ast.BlockStmt, srcName string, depth int) []string {
 	return names
 }
 
-// isBeginCall reports whether the SSA call is <pool>.Begin(ctx).
+// isBeginCall reports whether the SSA call starts a transaction on a
+// pool: <pool>.Begin(ctx) or <pool>.BeginTx(ctx, opts). Begin calls on
+// other receivers (pgx.Conn, pgxpool.Conn, an open pgx.Tx savepoint)
+// do not open a pool-transaction interval.
 func isBeginCall(call *ssa.Call) bool {
-	if call.Common().IsInvoke() {
-		return call.Common().Method.Name() == "Begin"
-	}
-	if fn, ok := call.Common().Value.(*ssa.Function); ok && fn != nil {
-		return fn.Name() == "Begin"
-	}
-	return false
-}
-
-// poolMethodOf returns the pool method name if the call is one of the
-// flagged pool methods, else "".
-func poolMethodOf(call *ssa.Call) string {
 	var name string
 	if call.Common().IsInvoke() {
 		name = call.Common().Method.Name()
 	} else if fn, ok := call.Common().Value.(*ssa.Function); ok && fn != nil {
 		name = fn.Name()
 	} else {
+		return false
+	}
+	if name != "Begin" && name != "BeginTx" {
+		return false
+	}
+	recv := poolReceiverOf(call)
+	if recv == nil {
+		return false
+	}
+	return analysis.IsPgxPool(recv.Type())
+}
+
+// poolMethodOf returns the pool method name if the call is one of the
+// flagged pool methods, else "".
+func poolMethodOf(call *ssa.Call) string {
+	if call.Common().IsInvoke() {
+		if poolMethods[call.Common().Method.Name()] {
+			return call.Common().Method.Name()
+		}
 		return ""
 	}
-	if poolMethods[name] {
-		return name
+	fn, ok := call.Common().Value.(*ssa.Function)
+	if !ok || fn == nil {
+		return ""
+	}
+	if isPgxPackageFunc(fn) {
+		return fn.Name()
+	}
+	if poolMethods[fn.Name()] {
+		return fn.Name()
 	}
 	return ""
 }
 
-// poolReceiverOf returns the receiver value of a Begin call (the pool).
+// isPgxPackageFunc reports whether fn is the pgx package-level function
+// pgx.BeginFunc or pgx.BeginTxFunc. A callee from an imported package is
+// a synthetic "from type information" function, so identity is resolved
+// through the types.Func object rather than the SSA package.
+func isPgxPackageFunc(fn *ssa.Function) bool {
+	if fn.Name() != "BeginFunc" && fn.Name() != "BeginTxFunc" {
+		return false
+	}
+	if fn.Signature != nil && fn.Signature.Recv() != nil {
+		return false
+	}
+	if obj := fn.Object(); obj != nil && obj.Pkg() != nil {
+		return obj.Pkg().Path() == analysis.PathPgx
+	}
+	return fn.Pkg != nil && fn.Pkg.Pkg.Path() == analysis.PathPgx
+}
+
+// poolReceiverOf returns the pool value a call operates on: the
+// receiver for method calls, Args[0] for static pool methods, and
+// Args[1] (after ctx) for pgx.BeginFunc/pgx.BeginTxFunc, which take
+// the pool as their first non-context argument.
 func poolReceiverOf(call *ssa.Call) ssa.Value {
 	if call.Common().Value == nil {
 		return nil
 	}
-	// Method call receivers are the Value; static calls on *pgxpool.Pool
-	// have the receiver as Args[0].
 	if call.Common().IsInvoke() {
 		return call.Common().Value
 	}
+	fn, isStatic := call.Common().Value.(*ssa.Function)
+	if isStatic && fn != nil && isPgxPackageFunc(fn) {
+		if len(call.Common().Args) > 1 {
+			return call.Common().Args[1]
+		}
+		return nil
+	}
+	// Static method calls on *pgxpool.Pool have the receiver as
+	// Args[0].
 	if len(call.Common().Args) > 0 {
 		return call.Common().Args[0]
 	}
@@ -292,18 +343,44 @@ func dominatedByAny(b *ssa.BasicBlock, blocks map[*ssa.BasicBlock]bool) bool {
 }
 
 // sameValue reports whether v is begin or derived from it (interface
-// conversions).
+// conversions). Both sides are normalized through address loads
+// (*ssa.UnOp), so a package-level pool variable used as a receiver and
+// as a BeginFunc argument compares equal (optional item 7).
 func sameValue(v, target ssa.Value) bool {
+	return v == target || sameValueFrom(v, target) || sameValueFrom(target, v)
+}
+
+// sameValueFrom reports whether v is derived from target.
+func sameValueFrom(v, target ssa.Value) bool {
 	if v == target {
 		return true
 	}
 	switch c := v.(type) {
 	case *ssa.ChangeInterface:
-		return sameValue(c.X, target)
+		return sameValueFrom(c.X, target)
 	case *ssa.MakeInterface:
-		return sameValue(c.X, target)
+		return sameValueFrom(c.X, target)
 	case *ssa.UnOp:
-		return sameValue(c.X, target)
+		// A load of the same address (e.g. a package-level pool
+		// variable) is the same value: compare the loaded address.
+		if t, ok := target.(*ssa.UnOp); ok {
+			return sameValueAddr(c.X, t.X)
+		}
+		return sameValueFrom(c.X, target)
+	}
+	return false
+}
+
+// sameValueAddr reports whether two load addresses are the same value.
+func sameValueAddr(a, b ssa.Value) bool {
+	if a == b {
+		return true
+	}
+	if au, ok := a.(*ssa.UnOp); ok {
+		return sameValueAddr(au.X, b)
+	}
+	if bu, ok := b.(*ssa.UnOp); ok {
+		return sameValueAddr(a, bu.X)
 	}
 	return false
 }

@@ -93,7 +93,8 @@ func UnclosedResources(
 		// Exact path analysis: an exit path avoiding all release calls?
 		if pathToExitAvoidingRelease(pass, pkg, fn, res, names, releaseMethod) {
 			unclosed = append(unclosed, res.Assign.Pos())
-		}	}
+		}
+	}
 	return unclosed
 }
 

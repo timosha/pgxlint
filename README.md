@@ -16,15 +16,22 @@ Highlights:
 
 - `pgx-missing-rollback` — a transaction without a deferred Rollback
   leaks the connection on panic.
-- `pgx-tx-pool-bypass` — pool queries inside an open transaction on the
-  same pool: a self-deadlock risk (pgx #2499).
+- `pgx-tx-pool-bypass` — pool queries and a nested `Begin` on the same
+  pool inside an open transaction: a self-deadlock risk (pgx #2499).
 - `pgx-batch-close` / `pgx-acquire-release` — unclosed `BatchResults`
   and unreleased `pool.Acquire` connections (the sqlclosecheck gap,
   golangci-lint #4618).
+- `pgx-rows-err-missing` / `pgx-rows-close-missing` — a `pgx.Rows` value
+  that is never checked with `Err()` or never closed, including rows
+  from `pgx.BatchResults.Query()` (golangci-lint #4618); supersedes
+  rowserrcheck and sqlclosecheck for pgx code.
 - `pgx-stdlib-import` — `sql.Open("pgx", ...)` without the blank stdlib
   import fails at runtime with "unknown driver".
 - `pgx-placeholder-count` — the number of `$n` placeholders differs
   from the number of query arguments.
+- `pgx-namedargs-mix` — a constant SQL query mixes positional `$n` and
+  named `@name` placeholders (`pgx.NamedArgs` cannot be combined with
+  positional arguments).
 
 ## Installation
 
@@ -87,6 +94,11 @@ Speculative rules (`pgx-rowto-missing`, `pgx-tracer-missing`,
 set only after its false-positive rate is measured on a corpus of real
 open-source pgx v5 projects
 ([docs/corpus-calibration.md](docs/corpus-calibration.md)).
+
+When `pgx-rows-close-missing` is enabled, disable sqlclosecheck for pgx
+code to avoid duplicate reports: pgxlint covers every `pgx.Rows` value,
+including rows from `pgx.BatchResults.Query()`, which sqlclosecheck does
+not see.
 
 ## Connecting pgxlint with an AI agent
 

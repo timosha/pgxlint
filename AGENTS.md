@@ -13,12 +13,13 @@ linter diagnostics MUST be in English. No Russian or any other language anywhere
 - Go module `github.com/timosha/pgxlint` (Go 1.27, `golang.org/x/tools` v0.52.0),
   published at https://github.com/timosha/pgxlint (MIT). Releases: `v0.1.0`, `v0.2.0`
   (complete P1 + P2 catalog), `v0.2.1` (standalone driver honors the standard
-  go/analysis flags: `-json`, `-c`, `-flags`).
+  go/analysis flags: `-json`, `-c`, `-flags`), `v0.3.0` (rows lifecycle and
+  namedargs rules, tx-pool-bypass Begin extension).
 - OpenSpec change `add-pgx-rule-catalog` is archived at
   `openspec/changes/archive/2026-12-01-add-pgx-rule-catalog/`; its delta specs are synced
   into the main specs `openspec/specs/{analyzer-core,lint-rules,pgbouncer-compat}/spec.md`,
   which are now the source of truth for behavior.
-- Implemented: phases P1 (pure AST) and P2 (SSA) — 22 rules, 3 of them off by default.
+- Implemented: phases P1 (pure AST) and P2 (SSA) — 25 rules, 3 of them off by default.
   P3 (SQL-AST) and P4 (schema from migrations) are follow-up changes.
 - Layout: `internal/analysis` (rule registry, config, flag registration, `RouteArgs`),
   `internal/registry` (links the rule packages; never imported by `internal/analysis`),
@@ -59,9 +60,11 @@ linter diagnostics MUST be in English. No Russian or any other language anywhere
   the default configuration.
 - A rule joins the default set only after its false-positive rate is measured on a
   corpus of real open-source projects.
-- Do not duplicate: `sqlclosecheck` (unclosed `pgx.Rows`), `rowserrcheck`
-  (`rows.Err()`), `errcheck` (statement-level `Scan`), `txbypass` (transaction bypass
-  through an external handle).
+- Do not duplicate `errcheck` (statement-level `Scan`) and `txbypass` (transaction bypass
+  through an external handle); `rowserrcheck` and `sqlclosecheck` are superseded in the
+  pgx domain by `pgx-rows-err-missing` and `pgx-rows-close-missing` (rowserrcheck handles
+  only `database/sql` rows; sqlclosecheck does not see `BatchResults.Query()` rows,
+  golangci-lint #4618).
 - `pgx-queryexecmode` lives in the deferred `pgbouncer-compat` capability; never add
   it to the P1-P4 catalog.
 

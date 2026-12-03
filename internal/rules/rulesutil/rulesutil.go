@@ -56,6 +56,20 @@ func IsBeginCapable(t types.Type) bool {
 	return analysis.IsPgxPool(t) || analysis.IsPgxConn(t) || analysis.IsPgxPoolConn(t)
 }
 
+// IsSQLRunner reports whether the type is a concrete pgx type with
+// Query/QueryRow/Exec methods (or the pgx.Tx interface).
+func IsSQLRunner(t types.Type) bool {
+	if analysis.IsPgxPool(t) || analysis.IsPgxConn(t) || analysis.IsPgxPoolConn(t) {
+		return true
+	}
+	if named, ok := t.(*types.Named); ok {
+		if obj := named.Obj(); obj != nil && obj.Pkg() != nil && obj.Pkg().Path() == analysis.PathPgx && obj.Name() == "Tx" {
+			return true
+		}
+	}
+	return false
+}
+
 // ReturnedIdents collects identifier names appearing in return statements.
 func ReturnedIdents(body *ast.BlockStmt) map[string]bool {
 	m := map[string]bool{}
