@@ -35,6 +35,40 @@ func (p Phase) String() string {
 	return fmt.Sprintf("P%d", int(p))
 }
 
+// RuleExample is the documentation example of a rule: what a violation
+// looks like, what the analyzer reports, how to fix it, and where the rule
+// is known to misfire. Every rule must carry a complete record.
+type RuleExample struct {
+	// Bad is the vulnerable code snippet that triggers the diagnostic.
+	Bad string
+	// Diag is the diagnostic message reported on Bad, without the
+	// "[rule-id] Severity:" prefix the driver adds.
+	Diag string
+	// Good is the fixed version of Bad.
+	Good string
+	// FalsePositives documents the known false positives and their
+	// mitigations, one bullet per line.
+	FalsePositives string
+}
+
+func (e *RuleExample) validate(id string) error {
+	if e == nil {
+		return fmt.Errorf("rule %s: missing example", id)
+	}
+	parts := []struct{ name, value string }{
+		{"Bad", e.Bad},
+		{"Diag", e.Diag},
+		{"Good", e.Good},
+		{"FalsePositives", e.FalsePositives},
+	}
+	for _, p := range parts {
+		if strings.TrimSpace(p.value) == "" {
+			return fmt.Errorf("rule %s: example field %s is empty", id, p.name)
+		}
+	}
+	return nil
+}
+
 // Rule is the metadata of a single pgxlint rule. One rule = one stable ID
 // pgx-<name> = exactly one severity.
 type Rule struct {
@@ -51,6 +85,8 @@ type Rule struct {
 	// OffByDefault marks rules that never fire under the default
 	// configuration (speculative heuristics, high FP risk).
 	OffByDefault bool
+	// Example is the documentation example of the rule.
+	Example *RuleExample
 	// NewAnalyzer builds the rule's analyzer with the given configuration.
 	NewAnalyzer func(cfg *Config) *analysis.Analyzer
 }
@@ -98,7 +134,8 @@ func (r *Rule) DefaultEnabled() bool { return !r.OffByDefault }
 const PgxPrefix = "pgx-"
 
 // ValidateRule checks the catalog invariants: stable IDs of the form
-// pgx-<name>, exactly one severity, a phase, and a documentation URL.
+// pgx-<name>, exactly one severity, a phase, a documentation URL, and a
+// complete documentation example.
 func ValidateRule(r *Rule) error {
 	if !strings.HasPrefix(r.ID, PgxPrefix) || len(r.ID) <= len(PgxPrefix) {
 		return fmt.Errorf("rule ID %q must be of the form pgx-<name>", r.ID)
@@ -113,6 +150,9 @@ func ValidateRule(r *Rule) error {
 	}
 	if r.DocURL == "" {
 		return fmt.Errorf("rule %s: missing documentation URL", r.ID)
+	}
+	if err := r.Example.validate(r.ID); err != nil {
+		return err
 	}
 	return nil
 }

@@ -20,6 +20,38 @@ var rule = &analysis.Rule{
 	Phase:    analysis.Phase1,
 	Doc:      "a manually iterated pgx.Rows value never has Err() checked after the loop",
 	DocURL:   "https://pkg.go.dev/github.com/jackc/pgx/v5#Rows.Err",
+	Example: &analysis.RuleExample{
+		Bad: `func users(ctx context.Context, pool *pgxpool.Pool) error {
+    rows, err := pool.Query(ctx, "SELECT id, name FROM users")
+    if err != nil {
+        return err
+    }
+    defer rows.Close()
+    for rows.Next() { // ← pgx-rows-err-missing
+        var v int
+        if err := rows.Scan(&v); err != nil {
+            return err
+        }
+    }
+    return nil
+}`,
+		Diag: "rows.Next() loop never checks rows.Err(): an early network error silently truncates the result set",
+		Good: `func users(ctx context.Context, pool *pgxpool.Pool) error {
+    rows, err := pool.Query(ctx, "SELECT id, name FROM users")
+    if err != nil {
+        return err
+    }
+    defer rows.Close()
+    for rows.Next() {
+        var v int
+        if err := rows.Scan(&v); err != nil {
+            return err
+        }
+    }
+    return rows.Err()
+}`,
+		FalsePositives: "not flagged when rows.Err() is called in the same function after the loop (returning it counts)\nnot flagged when rows is consumed by a pgx collector (pgx.CollectRows, pgx.CollectOneRow, pgx.CollectExactlyOneRow, pgx.ForEachRow, pgx.AppendRows)\na deferred rows.Err() does not count as a check — the deferred result is discarded",
+	},
 }
 
 func init() {

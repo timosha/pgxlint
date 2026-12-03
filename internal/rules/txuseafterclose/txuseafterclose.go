@@ -20,6 +20,35 @@ var rule = &analysis.Rule{
 	Phase:    analysis.Phase2,
 	Doc:      "a pgx.Tx method is called after Commit/Rollback of the same transaction",
 	DocURL:   "https://pkg.go.dev/github.com/jackc/pgx/v5#Tx",
+	Example: &analysis.RuleExample{
+		Bad: `func transfer(ctx context.Context, pool *pgxpool.Pool) error {
+    tx, err := pool.Begin(ctx)
+    if err != nil {
+        return err
+    }
+    defer func() { _ = tx.Rollback(ctx) }()
+    if err := tx.Commit(ctx); err != nil {
+        return err
+    }
+    _, err = tx.Exec(ctx, "SELECT 2") // ← pgx-tx-use-after-close
+    return err
+}`,
+		Diag: "Exec on a closed transaction: every method returns pgx.ErrTxClosed after Commit/Rollback",
+		Good: `func transfer(ctx context.Context, pool *pgxpool.Pool) error {
+    tx, err := pool.Begin(ctx)
+    if err != nil {
+        return err
+    }
+    defer func() { _ = tx.Rollback(ctx) }()
+    if _, err := tx.Exec(ctx, "SELECT 2"); err != nil {
+        return err
+    }
+    return tx.Commit(ctx)
+}`,
+		FalsePositives: "not flagged when all tx methods run before the `Commit`/`Rollback` of the same transaction\n" +
+			"not flagged when the tx value is returned to the caller (a transaction factory) — the ownership escapes the function\n" +
+			"not flagged for the `Commit`/`Rollback` calls themselves (the close site does not self-flag)",
+	},
 }
 
 func init() {

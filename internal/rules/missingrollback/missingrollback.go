@@ -17,6 +17,27 @@ var rule = &analysis.Rule{
 	Phase:    analysis.Phase1,
 	Doc:      "no defer tx.Rollback and no Rollback reachable after Begin",
 	DocURL:   "https://pkg.go.dev/github.com/jackc/pgx/v5#Tx.Rollback",
+	Example: &analysis.RuleExample{
+		Bad: `func doWork(ctx context.Context, conn *pgx.Conn) error {
+    tx, err := conn.Begin(ctx) // ← pgx-missing-rollback
+    if err != nil {
+        return err
+    }
+    return tx.Commit(ctx)
+}`,
+		Diag: "transaction from Begin has no deferred Rollback; a panic or early return leaks the connection",
+		Good: `func doWork(ctx context.Context, conn *pgx.Conn) error {
+    tx, err := conn.Begin(ctx)
+    if err != nil {
+        return err
+    }
+    defer tx.Rollback(ctx)
+    return tx.Commit(ctx)
+}`,
+		FalsePositives: "not flagged when the transaction value is returned from the function (a tx factory) or when it is opened via pgx.BeginFunc / pgx.BeginTxFunc\n" +
+			"not flagged when any Rollback call on the tx is present in the function body — a Rollback without defer is the pgx-rollback-no-defer domain\n" +
+			"not flagged in _test.go files (skipped by the default skip-tests configuration)",
+	},
 }
 
 func init() {

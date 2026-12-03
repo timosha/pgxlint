@@ -21,6 +21,20 @@ var rule = &analysis.Rule{
 	Phase:    analysis.Phase1,
 	Doc:      "the number of $n placeholders differs from the number of call arguments",
 	DocURL:   "https://pkg.go.dev/github.com/jackc/pgx/v5#Conn.Query",
+	Example: &analysis.RuleExample{
+		Bad: `func byID(ctx context.Context, pool *pgxpool.Pool) error {
+    _, err := pool.Exec(ctx, "UPDATE users SET name=$1, email=$2 WHERE id=$3", "Ann", "ann@example.com") // ← pgx-placeholder-count
+    return err
+}`,
+		Diag: "SQL contains 3 placeholders but the call passes 2 arguments",
+		Good: `func byID(ctx context.Context, pool *pgxpool.Pool) error {
+    _, err := pool.Exec(ctx, "UPDATE users SET name=$1, email=$2 WHERE id=$3", "Ann", "ann@example.com", 1)
+    return err
+}`,
+		FalsePositives: "not flagged when the SQL is not a constant string (dynamic concatenation, fmt.Sprintf, Squirrel) — silently skipped\n" +
+			"not flagged when the SQL uses @name placeholders with pgx.NamedArgs or the call passes a QueryRewriter argument — pgx rewrites the SQL at execution time, so the count is not statically verifiable at P1\n" +
+			"not flagged when repeated $n placeholders map to one argument (distinct placeholders are counted: `SELECT $1 + $1` with one argument)",
+	},
 }
 
 func init() {

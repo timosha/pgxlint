@@ -14,7 +14,8 @@ linter diagnostics MUST be in English. No Russian or any other language anywhere
   published at https://github.com/timosha/pgxlint (MIT). Releases: `v0.1.0`, `v0.2.0`
   (complete P1 + P2 catalog), `v0.2.1` (standalone driver honors the standard
   go/analysis flags: `-json`, `-c`, `-flags`), `v0.3.0` (rows lifecycle and
-  namedargs rules, tx-pool-bypass Begin extension).
+  namedargs rules, tx-pool-bypass Begin extension), `v0.4.0` (per-rule examples
+  in docs/rules.md, pgx-acquire-release linking fix).
 - OpenSpec change `add-pgx-rule-catalog` is archived at
   `openspec/changes/archive/2026-12-01-add-pgx-rule-catalog/`; its delta specs are synced
   into the main specs `openspec/specs/{analyzer-core,lint-rules,pgbouncer-compat}/spec.md`,

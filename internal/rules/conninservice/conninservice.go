@@ -20,6 +20,17 @@ var rule = &analysis.Rule{
 	Phase:    analysis.Phase1,
 	Doc:      "a *pgx.Conn declared in a package outside the allowlist",
 	DocURL:   "https://pkg.go.dev/github.com/jackc/pgx/v5#Conn",
+	Example: &analysis.RuleExample{
+		Bad: `type Service struct {
+    conn *pgx.Conn // ← pgx-conn-in-service
+}`,
+		Diag: "field conn of type *pgx.Conn in a service package; pgx.Conn is intended for CLI tools and migrations (allowlist: cmd/..., */cmd/...)",
+		Good: `type Service struct {
+    pool *pgxpool.Pool
+}`,
+		FalsePositives: `not flagged when the package matches the conn-allowlist (default: cmd/..., */cmd/...); the allowlist is configurable
+migration packages are a measured false-positive class on the calibration corpus: the default allowlist does not cover them yet; extending it is a documented follow-up`,
+	},
 }
 
 func init() {

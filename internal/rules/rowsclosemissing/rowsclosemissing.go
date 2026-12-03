@@ -24,6 +24,37 @@ var rule = &analysis.Rule{
 	Phase:    analysis.Phase1,
 	Doc:      "a pgx.Rows value is never closed in the function that obtained it",
 	DocURL:   "https://pkg.go.dev/github.com/jackc/pgx/v5#Rows.Close",
+	Example: &analysis.RuleExample{
+		Bad: `func users(ctx context.Context, pool *pgxpool.Pool) error {
+    rows, err := pool.Query(ctx, "SELECT id, name FROM users") // ← pgx-rows-close-missing
+    if err != nil {
+        return err
+    }
+    for rows.Next() {
+        var v int
+        if err := rows.Scan(&v); err != nil {
+            return err
+        }
+    }
+    return rows.Err()
+}`,
+		Diag: "rows from Query are never closed: an early return leaves the connection held; add defer rows.Close()",
+		Good: `func users(ctx context.Context, pool *pgxpool.Pool) error {
+    rows, err := pool.Query(ctx, "SELECT id, name FROM users")
+    if err != nil {
+        return err
+    }
+    defer rows.Close()
+    for rows.Next() {
+        var v int
+        if err := rows.Scan(&v); err != nil {
+            return err
+        }
+    }
+    return rows.Err()
+}`,
+		FalsePositives: "not flagged when rows.Close() is called in the function, via defer or explicitly\nnot flagged when rows is consumed by a pgx collector (pgx.CollectRows, pgx.CollectOneRow, pgx.CollectExactlyOneRow, pgx.ForEachRow, pgx.AppendRows)\nnot flagged when the close duty is transferred: rows is returned to the caller, stored into a composite value or struct field, or sent over a channel; a close in a same-package helper is a documented false positive — mitigate with defer rows.Close()",
+	},
 }
 
 func init() {

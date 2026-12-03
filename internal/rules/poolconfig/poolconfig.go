@@ -18,6 +18,28 @@ var rule = &analysis.Rule{
 	Phase:    analysis.Phase1,
 	Doc:      "pool configuration without an explicit MaxConns or MaxConnLifetimeJitter",
 	DocURL:   "https://pkg.go.dev/github.com/jackc/pgx/v5/pgxpool#Config.MaxConns",
+	Example: &analysis.RuleExample{
+		Bad: `func newPool(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
+    cfg, err := pgxpool.ParseConfig(dsn) // ← pgx-pool-config
+    if err != nil {
+        return nil, err
+    }
+    return pgxpool.NewWithConfig(ctx, cfg)
+}`,
+		Diag: "pool configuration does not set MaxConns explicitly; the default max(4, runtime.NumCPU()) does not fit services",
+		Good: `func newPool(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
+    cfg, err := pgxpool.ParseConfig(dsn)
+    if err != nil {
+        return nil, err
+    }
+    cfg.MaxConns = 10
+    cfg.MaxConnLifetimeJitter = 30 * time.Second
+    return pgxpool.NewWithConfig(ctx, cfg)
+}`,
+		FalsePositives: "not flagged when both MaxConns and MaxConnLifetimeJitter are assigned to the config in the same function before the pool is constructed\n" +
+			"not flagged when no pgxpool.ParseConfig result or *pgxpool.Config value flows into a pgxpool.New / NewWithConfig call in the function\n" +
+			"CLI tools and small apps where the pool defaults are acceptable are known false positives; mitigation: the rule is Low severity and can be disabled via configuration",
+	},
 }
 
 func init() {

@@ -21,6 +21,26 @@ var rule = &analysis.Rule{
 	Phase:    analysis.Phase2,
 	Doc:      "a pgx.BatchResults value from SendBatch is not closed on some path",
 	DocURL:   "https://pkg.go.dev/github.com/jackc/pgx/v5#BatchResults.Close",
+	Example: &analysis.RuleExample{
+		Bad: `func fetchAll(ctx context.Context, pool *pgxpool.Pool) error {
+    batch := &pgx.Batch{}
+    batch.Queue("SELECT 1")
+    br := pool.SendBatch(ctx, batch) // ← pgx-batch-close
+    err := br.QueryRow().Scan(nil)
+    return err
+}`,
+		Diag: "BatchResults from SendBatch is not closed on every path; call Close() or use defer br.Close()",
+		Good: `func fetchAll(ctx context.Context, pool *pgxpool.Pool) error {
+    batch := &pgx.Batch{}
+    batch.Queue("SELECT 1")
+    br := pool.SendBatch(ctx, batch)
+    defer br.Close()
+    err := br.QueryRow().Scan(nil)
+    return err
+}`,
+		FalsePositives: "not flagged when `Close` runs on every path: `defer br.Close()` declared after `SendBatch`, or a `br.Close()` call before every return\n" +
+			"not flagged when ownership escapes: the BatchResults is returned to the caller, passed to a same-package helper that closes it, or stored into a wrapper struct field",
+	},
 }
 
 func init() {

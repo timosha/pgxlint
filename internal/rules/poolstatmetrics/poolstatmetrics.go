@@ -20,6 +20,21 @@ var rule = &analysis.Rule{
 	Doc:          "a pgxpool.Pool is created in a package that never accesses Stat()",
 	DocURL:       "https://pkg.go.dev/github.com/jackc/pgx/v5/pgxpool#Pool.Stat",
 	OffByDefault: true,
+	Example: &analysis.RuleExample{
+		Bad: `func newPool(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
+    return pgxpool.New(ctx, dsn) // ← pgx-pool-stat-metrics
+}`,
+		Diag: "pgxpool.Pool created but Stat() is never accessed in the package; export pool metrics for observability",
+		Good: `func newPool(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
+    pool, err := pgxpool.New(ctx, dsn)
+    if err != nil {
+        return nil, err
+    }
+    go func() { _ = pool.Stat() }()
+    return pool, nil
+}`,
+		FalsePositives: "not reported under the default configuration — the rule is off-by-default and must be enabled explicitly\nnot flagged when any expression of the package accesses pool.Stat()",
+	},
 }
 
 func init() {

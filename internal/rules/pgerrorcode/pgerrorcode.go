@@ -21,6 +21,32 @@ var rule = &analysis.Rule{
 	Phase:    analysis.Phase2,
 	Doc:      "40P01/40001 handling lacks a retry, or the retry loop omits errors.As and the code check",
 	DocURL:   "https://pkg.go.dev/github.com/jackc/pgx/v5/pgconn#PgError",
+	Example: &analysis.RuleExample{
+		Bad: `func update(ctx context.Context, pool *pgxpool.Pool) error {
+    _, err := pool.Exec(ctx, "UPDATE t SET x=1")
+    var pgErr *pgconn.PgError
+    if errors.As(err, &pgErr) && pgErr.Code == "40P01" { // ← pgx-pgerror-code
+        return err
+    }
+    return err
+}`,
+		Diag: "SQLSTATE 40P01/40001 handled without a retry; deadlock and serialization failures are recoverable — retry the transaction",
+		Good: `func update(ctx context.Context, pool *pgxpool.Pool) error {
+    for attempt := 0; attempt < 3; attempt++ {
+        _, err := pool.Exec(ctx, "UPDATE t SET x=1")
+        var pgErr *pgconn.PgError
+        if errors.As(err, &pgErr) && (pgErr.Code == "40P01" || pgErr.Code == "40001") {
+            time.Sleep(time.Second)
+            continue
+        }
+        return err
+    }
+    return nil
+}`,
+		FalsePositives: "not flagged when the handler body retries: a loop or a call to a same-package retry helper (retry, retryTx, withRetry, doWithRetry)\n" +
+			"not flagged when a same-package retry exists anywhere in the file: a for-loop with time.Sleep, a Backoff call or a Retry call suppresses the whole package\n" +
+			"not flagged for non-retryable SQLSTATE codes (e.g. 23505) and for handling that does not match `*pgconn.PgError` via `errors.As`",
+	},
 }
 
 func init() {

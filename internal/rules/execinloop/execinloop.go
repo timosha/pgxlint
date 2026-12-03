@@ -18,6 +18,25 @@ var rule = &analysis.Rule{
 	Phase:    analysis.Phase1,
 	Doc:      "Exec/Query inside a for loop over a collection without Batch/CopyFrom",
 	DocURL:   "https://pkg.go.dev/github.com/jackc/pgx/v5#Batch",
+	Example: &analysis.RuleExample{
+		Bad: `func execInRange(ctx context.Context, pool *pgxpool.Pool, ids []int) error {
+    for _, id := range ids {
+        _, _ = pool.Exec(ctx, "UPDATE t SET x=1 WHERE id=$1", id) // ← pgx-exec-in-loop
+    }
+    return nil
+}`,
+		Diag: "Exec inside a loop; use pgx.Batch or CopyFrom for bulk operations",
+		Good: `func execInRange(ctx context.Context, pool *pgxpool.Pool, ids []int) error {
+    batch := &pgx.Batch{}
+    for _, id := range ids {
+        batch.Queue("UPDATE t SET x=1 WHERE id=$1", id)
+    }
+    return pool.SendBatch(ctx, batch).Close()
+}`,
+		FalsePositives: `not flagged when the loop body uses pgx.Batch or CopyFrom (Queue/SendBatch) for the bulk operation
+not flagged when the loop is a retry loop: a time.Sleep or a backoff-library call (e.g. Backoff/Retry) between attempts exempts it
+migration packages are a measured false-positive class on the calibration corpus: deliberate row-by-row statements in migrations are reported`,
+	},
 }
 
 func init() {

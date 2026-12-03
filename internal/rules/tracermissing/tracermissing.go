@@ -20,6 +20,21 @@ var rule = &analysis.Rule{
 	Doc:          "a connection or pool is created without ConnConfig.Tracer set in the package",
 	DocURL:       "https://pkg.go.dev/github.com/jackc/pgx/v5#ConnConfig",
 	OffByDefault: true,
+	Example: &analysis.RuleExample{
+		Bad: `func newPool(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
+    return pgxpool.New(ctx, dsn) // ← pgx-tracer-missing
+}`,
+		Diag: "pool/connection created without ConnConfig.Tracer set in the package; observability is missing (known limitation: configuration may live in another package)",
+		Good: `func newPool(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
+    cfg, err := pgxpool.ParseConfig(dsn)
+    if err != nil {
+        return nil, err
+    }
+    cfg.ConnConfig.Tracer = &queryTracer{}
+    return pgxpool.NewWithConfig(ctx, cfg)
+}`,
+		FalsePositives: "not reported under the default configuration — the rule is off-by-default and must be enabled explicitly\nnot flagged when an assignment to a Tracer field (cfg.Tracer or cfg.ConnConfig.Tracer) exists anywhere in the package\nknown limitation: a Tracer configured in another package is invisible to per-package analysis and is still reported",
+	},
 }
 
 func init() {

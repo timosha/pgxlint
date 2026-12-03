@@ -18,6 +18,24 @@ var rule = &analysis.Rule{
 	Phase:    analysis.Phase1,
 	Doc:      "a linear manual transaction is a candidate for pgx.BeginFunc",
 	DocURL:   "https://pkg.go.dev/github.com/jackc/pgx/v5#BeginFunc",
+	Example: &analysis.RuleExample{
+		Bad: `func linear(ctx context.Context, pool *pgxpool.Pool) error {
+    tx, err := pool.Begin(ctx) // ← pgx-begin-func-hint
+    if err != nil {
+        return err
+    }
+    return tx.Commit(ctx)
+}`,
+		Diag: "linear manual transaction; consider pgx.BeginFunc which manages Rollback and error propagation",
+		Good: `func linear(ctx context.Context, pool *pgxpool.Pool) error {
+    return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+        _, err := tx.Exec(ctx, "SELECT 1")
+        return err
+    })
+}`,
+		FalsePositives: `not flagged when the manual transaction contains branching (e.g. Rollback in an error branch, a loop, or a deferred Rollback): only a linear Begin/Commit pair is a candidate
+not flagged when the transaction is opened via pgx.BeginFunc/pgx.BeginTxFunc`,
+	},
 }
 
 func init() {

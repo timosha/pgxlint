@@ -8,9 +8,12 @@ import (
 
 func registerRoutingTestRules(t *testing.T) {
 	t.Helper()
+	example := func() *RuleExample {
+		return &RuleExample{Bad: "b", Diag: "d", Good: "g", FalsePositives: "f"}
+	}
 	for _, r := range []*Rule{
-		{ID: "pgx-rowto-missing", Severity: SeverityInfo, Phase: Phase1, Doc: "t", DocURL: "https://example.com", OffByDefault: true},
-		{ID: "pgx-missing-rollback", Severity: SeverityHigh, Phase: Phase2, Doc: "t", DocURL: "https://example.com"},
+		{ID: "pgx-rowto-missing", Severity: SeverityInfo, Phase: Phase1, Doc: "t", DocURL: "https://example.com", OffByDefault: true, Example: example()},
+		{ID: "pgx-missing-rollback", Severity: SeverityHigh, Phase: Phase2, Doc: "t", DocURL: "https://example.com", Example: example()},
 	} {
 		if !registered[r.ID] {
 			RegisterRule(r)

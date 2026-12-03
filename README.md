@@ -9,8 +9,9 @@ batch operations, and the pgx API surface.
 
 ## Rules
 
-The full catalog with severities and documentation links lives in
-[docs/rules.md](docs/rules.md) (generated from the rule registry).
+The full catalog with severities, documentation links, and a code example
+per rule (vulnerable snippet, diagnostic, fix, known false positives) lives
+in [docs/rules.md](docs/rules.md) (generated from the rule registry).
 
 Highlights:
 

@@ -20,6 +20,28 @@ var rule = &analysis.Rule{
 	Phase:    analysis.Phase2,
 	Doc:      "a connection from pool.Acquire is not released on some path",
 	DocURL:   "https://pkg.go.dev/github.com/jackc/pgx/v5/pgxpool#Pool.Acquire",
+	Example: &analysis.RuleExample{
+		Bad: `func fetchUser(ctx context.Context, pool *pgxpool.Pool) error {
+    conn, err := pool.Acquire(ctx) // ← pgx-acquire-release
+    if err != nil {
+        return err
+    }
+    _, err = conn.Exec(ctx, "SELECT 1")
+    return err
+}`,
+		Diag: "connection from pool.Acquire is not released on every path; call Release() or use defer conn.Release()",
+		Good: `func fetchUser(ctx context.Context, pool *pgxpool.Pool) error {
+    conn, err := pool.Acquire(ctx)
+    if err != nil {
+        return err
+    }
+    defer conn.Release()
+    _, err = conn.Exec(ctx, "SELECT 1")
+    return err
+}`,
+		FalsePositives: "not flagged when the connection is released on every path: `defer conn.Release()` declared after `Acquire`, or a straight-line `conn.Release()` before every return\n" +
+			"not flagged when ownership escapes the function: the conn is returned to the caller, passed to a same-package helper that releases it, or stored into a wrapper struct field",
+	},
 }
 
 func init() {

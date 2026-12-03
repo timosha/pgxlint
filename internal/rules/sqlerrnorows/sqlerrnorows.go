@@ -19,6 +19,26 @@ var rule = &analysis.Rule{
 	Phase:    analysis.Phase1,
 	Doc:      "a native pgx error is compared against sql.ErrNoRows, which never matches",
 	DocURL:   "https://pkg.go.dev/github.com/jackc/pgx/v5#ErrNoRows",
+	Example: &analysis.RuleExample{
+		Bad: `func findName(ctx context.Context, pool *pgxpool.Pool) error {
+    var name string
+    err := pool.QueryRow(ctx, "SELECT name FROM users").Scan(&name)
+    if err == sql.ErrNoRows { // ← pgx-sql-errnorows
+        return err
+    }
+    return err
+}`,
+		Diag: "comparison with sql.ErrNoRows never matches a pgx error; use pgx.ErrNoRows",
+		Good: `func findName(ctx context.Context, pool *pgxpool.Pool) error {
+    var name string
+    err := pool.QueryRow(ctx, "SELECT name FROM users").Scan(&name)
+    if errors.Is(err, pgx.ErrNoRows) {
+        return err
+    }
+    return err
+}`,
+		FalsePositives: "not flagged when the error is compared with pgx.ErrNoRows (the sentinel that matches native pgx calls)\nnot flagged when the compared error has no native pgx origin (e.g. errors.Is(err, sql.ErrNoRows) on an arbitrary error)",
+	},
 }
 
 func init() {

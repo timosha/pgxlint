@@ -17,6 +17,32 @@ var rule = &analysis.Rule{
 	Phase:    analysis.Phase1,
 	Doc:      "Rollback called only in a branch without defer; the connection leaks on panic",
 	DocURL:   "https://pkg.go.dev/github.com/jackc/pgx/v5#Tx.Rollback",
+	Example: &analysis.RuleExample{
+		Bad: `func transfer(ctx context.Context, pool *pgxpool.Pool) error {
+    tx, err := pool.Begin(ctx) // ← pgx-rollback-no-defer
+    if err != nil {
+        return err
+    }
+    if _, err := tx.Exec(ctx, "SELECT 1"); err != nil {
+        _ = tx.Rollback(ctx)
+        return err
+    }
+    return tx.Commit(ctx)
+}`,
+		Diag: "Rollback is called only in a branch without defer; a panic leaks the connection — use defer tx.Rollback(ctx)",
+		Good: `func transfer(ctx context.Context, pool *pgxpool.Pool) error {
+    tx, err := pool.Begin(ctx)
+    if err != nil {
+        return err
+    }
+    defer tx.Rollback(ctx)
+    if _, err := tx.Exec(ctx, "SELECT 1"); err != nil {
+        return err
+    }
+    return tx.Commit(ctx)
+}`,
+		FalsePositives: "not flagged when the transaction is opened via pgx.BeginFunc/pgx.BeginTxFunc (pgx manages the rollback)\nnot flagged when a deferred tx.Rollback(ctx) is present\nnot flagged when the transaction value is returned from the function (a tx factory)",
+	},
 }
 
 func init() {

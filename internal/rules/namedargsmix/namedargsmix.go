@@ -22,6 +22,20 @@ var rule = &analysis.Rule{
 	Phase:    analysis.Phase1,
 	Doc:      "constant SQL mixes positional $n and named @name placeholders (pgx.NamedArgs)",
 	DocURL:   "https://pkg.go.dev/github.com/jackc/pgx/v5#NamedArgs",
+	Example: &analysis.RuleExample{
+		Bad: `func query(ctx context.Context, pool *pgxpool.Pool) error {
+    _, err := pool.Query(ctx, "select * from t where a = $1 and b = @b", pgx.NamedArgs{"b": 2}, 1) // ← pgx-namedargs-mix
+    return err
+}`,
+		Diag: "the query mixes positional $n placeholders with named @name placeholders: pgx.NamedArgs rewrites @name to $n and cannot be combined with positional arguments",
+		Good: `func query(ctx context.Context, pool *pgxpool.Pool) error {
+    _, err := pool.Query(ctx, "select * from t where a = @a and b = @b", pgx.NamedArgs{"a": 1, "b": 2})
+    return err
+}`,
+		FalsePositives: "not flagged when the SQL contains only positional $n or only named @name placeholders\n" +
+			"not flagged when the @ sign appears inside a string literal, quoted identifier, comment, or dollar-quoted section of the SQL\n" +
+			"not flagged when the SQL is not a compile-time string constant (a variable, fmt.Sprintf) — non-constant SQL is silently skipped",
+	},
 }
 
 func init() {

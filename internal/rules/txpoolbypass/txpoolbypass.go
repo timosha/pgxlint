@@ -22,6 +22,34 @@ var rule = &analysis.Rule{
 	Phase:    analysis.Phase2,
 	Doc:      "pool Query/QueryRow/Exec/SendBatch/CopyFrom/Begin on the same pool inside an open transaction (pgx #2499)",
 	DocURL:   "https://github.com/jackc/pgx/issues/2499",
+	Example: &analysis.RuleExample{
+		Bad: `func transfer(ctx context.Context, pool *pgxpool.Pool) error {
+    tx, err := pool.Begin(ctx)
+    if err != nil {
+        return err
+    }
+    defer func() { _ = tx.Rollback(ctx) }()
+    if _, err := pool.Exec(ctx, "SELECT 1"); err != nil { // ← pgx-tx-pool-bypass
+        return err
+    }
+    return tx.Commit(ctx)
+}`,
+		Diag: "Exec on the same pool inside an open transaction: self-deadlock risk when the pool is exhausted (pgx #2499)",
+		Good: `func transfer(ctx context.Context, pool *pgxpool.Pool) error {
+    tx, err := pool.Begin(ctx)
+    if err != nil {
+        return err
+    }
+    defer func() { _ = tx.Rollback(ctx) }()
+    if _, err := tx.Exec(ctx, "SELECT 1"); err != nil {
+        return err
+    }
+    return tx.Commit(ctx)
+}`,
+		FalsePositives: "not flagged when the pool call happens before `Begin` or after `Commit`/`Rollback`\n" +
+			"not flagged when the query runs on the open transaction itself (`tx.Exec`, `tx.Query`); `tx.Begin` inside the interval is a savepoint and is not flagged\n" +
+			"not flagged when the pool is passed to a helper — a bypass through an external handle is the txbypass domain",
+	},
 }
 
 func init() {

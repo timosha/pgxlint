@@ -19,6 +19,26 @@ var rule = &analysis.Rule{
 	Phase:    analysis.Phase1,
 	Doc:      "pgx sentinels compared with == instead of errors.Is; PgError via type assertion instead of errors.As",
 	DocURL:   "https://pkg.go.dev/github.com/jackc/pgx/v5#ErrNoRows",
+	Example: &analysis.RuleExample{
+		Bad: `func status(ctx context.Context, pool *pgxpool.Pool) error {
+    _, err := pool.Exec(ctx, "SELECT 1")
+    if err == pgx.ErrTxClosed { // ← pgx-error-is-check
+        return err
+    }
+    return nil
+}`,
+		Diag: "compare pgx errors with errors.Is instead of == (sentinel comparison)",
+		Good: `func status(ctx context.Context, pool *pgxpool.Pool) error {
+    _, err := pool.Exec(ctx, "SELECT 1")
+    if errors.Is(err, pgx.ErrTxClosed) {
+        return err
+    }
+    return nil
+}`,
+		FalsePositives: `not flagged when errors.Is/errors.As is already used: only ==/!= on a pgx sentinel and a *pgconn.PgError type assertion are reported
+not flagged when the compared sentinel belongs to database/sql (e.g. err == sql.ErrNoRows): that check is the pgx-sql-errnorows domain, not this rule
+a *pgconn.PgError type assertion is false-positive-leaning with a pgx-native driver (the error is returned unwrapped there); the errors.As guidance matters for the database/sql path (measured on the calibration corpus)`,
+	},
 }
 
 func init() {

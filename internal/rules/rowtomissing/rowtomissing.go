@@ -18,6 +18,34 @@ var rule = &analysis.Rule{
 	Doc:          "a manual rows.Next/rows.Scan loop instead of pgx.CollectRows with a RowTo* collector",
 	DocURL:       "https://pkg.go.dev/github.com/jackc/pgx/v5#CollectRows",
 	OffByDefault: true,
+	Example: &analysis.RuleExample{
+		Bad: `func users(ctx context.Context, pool *pgxpool.Pool) ([]User, error) {
+    rows, err := pool.Query(ctx, "SELECT id, name FROM users")
+    if err != nil {
+        return nil, err
+    }
+    defer rows.Close()
+    var users []User
+    for rows.Next() { // ← pgx-rowto-missing
+        var u User
+        if err := rows.Scan(&u.ID, &u.Name); err != nil {
+            return nil, err
+        }
+        users = append(users, u)
+    }
+    return users, rows.Err()
+}`,
+		Diag: "manual rows.Next/rows.Scan loop; consider pgx.CollectRows with a RowTo* collector",
+		Good: `func users(ctx context.Context, pool *pgxpool.Pool) ([]User, error) {
+    rows, err := pool.Query(ctx, "SELECT id, name FROM users")
+    if err != nil {
+        return nil, err
+    }
+    defer rows.Close()
+    return pgx.CollectRows(rows, pgx.RowToStructByPos[User])
+}`,
+		FalsePositives: "not reported under the default configuration — the rule is off-by-default and must be enabled explicitly\nnot flagged when the loop condition is not a pgx rows.Next() call or the body does not call rows.Scan on the iterated rows (e.g. pgx.CollectRows is used)",
+	},
 }
 
 func init() {

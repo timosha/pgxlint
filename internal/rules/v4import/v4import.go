@@ -16,6 +16,32 @@ var rule = &analysis.Rule{
 	Phase:    analysis.Phase1,
 	Doc:      "a single package imports both pgx/v4 and pgx/v5",
 	DocURL:   "https://pkg.go.dev/github.com/jackc/pgx/v5",
+	Example: &analysis.RuleExample{
+		Bad: `import (
+    "context"
+
+    pgxv4 "github.com/jackc/pgx/v4"
+    pgxv5 "github.com/jackc/pgx/v5" // ← pgx-v4-import
+)
+
+func sentinels() error {
+    _ = pgxv4.ErrNoRows
+    _ = pgxv5.ErrNoRows
+    return nil
+}`,
+		Diag: "package imports both pgx/v4 and pgx/v5; use a single major version",
+		Good: `import (
+    "context"
+
+    pgxv5 "github.com/jackc/pgx/v5"
+)
+
+func sentinels() error {
+    _ = pgxv5.ErrNoRows
+    return nil
+}`,
+		FalsePositives: "not flagged when the package imports a single major version (only pgx/v4 or only pgx/v5)\nknown limitation: mixing across different packages of a module is not detected (analysis is per-package)",
+	},
 }
 
 func init() {

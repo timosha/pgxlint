@@ -23,6 +23,38 @@ var rule = &analysis.Rule{
 	Phase:    analysis.Phase2,
 	Doc:      "an external client call (net/http, Redis, gRPC) inside an open transaction",
 	DocURL:   "https://pkg.go.dev/github.com/jackc/pgx/v5#Tx",
+	Example: &analysis.RuleExample{
+		Bad: `func fetchInTx(ctx context.Context, pool *pgxpool.Pool, url string) error {
+    client := &http.Client{}
+    tx, err := pool.Begin(ctx)
+    if err != nil {
+        return err
+    }
+    defer func() { _ = tx.Rollback(ctx) }()
+    _, err = client.Get(url) // ← pgx-external-call-in-tx
+    if err != nil {
+        return err
+    }
+    return tx.Commit(ctx)
+}`,
+		Diag: "external client call on client inside an open transaction: the connection is held for the entire duration of the call",
+		Good: `func fetchInTx(ctx context.Context, pool *pgxpool.Pool, url string) error {
+    client := &http.Client{}
+    _, err := client.Get(url)
+    if err != nil {
+        return err
+    }
+    tx, err := pool.Begin(ctx)
+    if err != nil {
+        return err
+    }
+    defer func() { _ = tx.Rollback(ctx) }()
+    return tx.Commit(ctx)
+}`,
+		FalsePositives: "not flagged when the external call happens before `Begin` or after `Commit`/`Rollback` — outside the open-transaction interval\n" +
+			"not flagged when the function has no open transaction\n" +
+			"not flagged for client types outside the configured package list (net/http, Redis and gRPC clients by default; the list is configurable)",
+	},
 }
 
 func init() {

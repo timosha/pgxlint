@@ -3,6 +3,7 @@
 package rules
 
 import (
+	_ "github.com/timosha/pgxlint/internal/rules/acquirerelease"
 	_ "github.com/timosha/pgxlint/internal/rules/batchclose"
 	_ "github.com/timosha/pgxlint/internal/rules/beginfunchint"
 	_ "github.com/timosha/pgxlint/internal/rules/beginnerunchecked"

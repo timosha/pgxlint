@@ -19,6 +19,26 @@ var rule = &analysis.Rule{
 	Phase:    analysis.Phase1,
 	Doc:      "the err from QueryRow(...).Scan is overwritten before its first check",
 	DocURL:   "https://pkg.go.dev/github.com/jackc/pgx/v5#Row.Scan",
+	Example: &analysis.RuleExample{
+		Bad: `func load(ctx context.Context, pool *pgxpool.Pool) error {
+    var name string
+    err := pool.QueryRow(ctx, "SELECT name FROM users WHERE id=$1", 1).Scan(&name) // ← pgx-queryrow-scan-err
+    err = pool.Ping(ctx)
+    return err
+}`,
+		Diag: "err from QueryRow(...).Scan is overwritten before its first check; the query error is lost",
+		Good: `func load(ctx context.Context, pool *pgxpool.Pool) error {
+    var name string
+    err := pool.QueryRow(ctx, "SELECT name FROM users WHERE id=$1", 1).Scan(&name)
+    if err != nil {
+        return err
+    }
+    return pool.Ping(ctx)
+}`,
+		FalsePositives: "not flagged when err is checked before any reassignment: an err != nil if, a return of err, errors.Is/errors.As, or a require.NoError/assert.NoError call\n" +
+			"not flagged when the function returns error and every overwrite before the first check wraps the original error (fmt.Errorf(\"...: %w\", err)) — the P2 wrapper suppression\n" +
+			"not flagged for pool.QueryRow(...).Scan(...) used as a statement without an err assignment (errcheck's domain)",
+	},
 }
 
 func init() {

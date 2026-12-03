@@ -20,6 +20,26 @@ var rule = &analysis.Rule{
 	Phase:    analysis.Phase1,
 	Doc:      "sql.Open(\"pgx\"/\"pgx/v5\") without a blank import of pgx/v5/stdlib",
 	DocURL:   "https://pkg.go.dev/github.com/jackc/pgx/v5/stdlib",
+	Example: &analysis.RuleExample{
+		Bad: `import (
+    "database/sql"
+)
+
+func openDB(dsn string) (*sql.DB, error) {
+    return sql.Open("pgx", dsn) // ← pgx-stdlib-import
+}`,
+		Diag: `sql.Open("pgx") requires a blank import of github.com/jackc/pgx/v5/stdlib; the driver may be registered in another package`,
+		Good: `import (
+    "database/sql"
+
+    _ "github.com/jackc/pgx/v5/stdlib"
+)
+
+func openDB(dsn string) (*sql.DB, error) {
+    return sql.Open("pgx", dsn)
+}`,
+		FalsePositives: "not flagged when the package contains a blank import of github.com/jackc/pgx/v5/stdlib, or when the driver name is not \"pgx\"/\"pgx/v5\"\nknown limitation: the driver may be registered in another package (e.g. in main); registering stdlib centrally suppresses the report\nknown limitation: the sql.Open scan does not honor skip-tests, so a test relying on cross-package registration is reported",
+	},
 }
 
 func init() {
