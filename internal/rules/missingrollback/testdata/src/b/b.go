@@ -34,18 +34,19 @@ func withBeginTxFunc(ctx context.Context, pool *pgxpool.Pool) error {
 	})
 }
 
-// Rollback in a branch without defer: the pgx-rollback-no-defer domain,
-// pgx-missing-rollback does not flag it.
-func rollbackInBranch(ctx context.Context, pool *pgxpool.Pool) error {
+// Tx factory with a branch Rollback: the tx value is returned from the
+// function — not flagged (factory suppression applies regardless of the
+// Rollback handling).
+func txFactoryWithBranchRollback(ctx context.Context, pool *pgxpool.Pool) (pgx.Tx, error) {
 	tx, err := pool.Begin(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if _, err := tx.Exec(ctx, "SELECT 1"); err != nil {
 		_ = tx.Rollback(ctx)
-		return err
+		return nil, err
 	}
-	return tx.Commit(ctx)
+	return tx, nil
 }
 
 // Deferred Rollback: the canonical pattern — not flagged.

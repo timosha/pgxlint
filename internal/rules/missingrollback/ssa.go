@@ -117,6 +117,10 @@ func checkFuncRenames(pass *goa.Pass, fn *ast.FuncDecl) {
 			continue
 		}
 		if hasAnyRollbackRenames(pass, body, tx.Ident.Name) {
+			// Rollback present but never deferred: a panic unwinds without
+			// rolling back and leaks the connection.
+			pass.Report(analysis.Diagnosticf(rule, tx.Assign.Pos(),
+				"Rollback is called only in a branch without defer; a panic leaks the connection — use defer tx.Rollback(ctx)"))
 			continue
 		}
 		pass.Report(analysis.Diagnosticf(rule, tx.Assign.Pos(),

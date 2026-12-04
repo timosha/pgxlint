@@ -13,11 +13,12 @@ import (
 )
 
 var rule = &analysis.Rule{
-	ID:       "pgx-pool-config",
-	Severity: analysis.SeverityLow,
-	Phase:    analysis.Phase1,
-	Doc:      "pool configuration without an explicit MaxConns or MaxConnLifetimeJitter",
-	DocURL:   "https://pkg.go.dev/github.com/jackc/pgx/v5/pgxpool#Config.MaxConns",
+	ID:           "pgx-pool-config",
+	Severity:     analysis.SeverityLow,
+	Phase:        analysis.Phase1,
+	OffByDefault: true,
+	Doc:          "pool configuration without an explicit MaxConns or MaxConnLifetimeJitter",
+	DocURL:       "https://pkg.go.dev/github.com/jackc/pgx/v5/pgxpool#Config.MaxConns",
 	Example: &analysis.RuleExample{
 		Bad: `func newPool(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
     cfg, err := pgxpool.ParseConfig(dsn) // ← pgx-pool-config

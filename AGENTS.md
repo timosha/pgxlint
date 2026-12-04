@@ -20,7 +20,11 @@ linter diagnostics MUST be in English. No Russian or any other language anywhere
   `openspec/changes/archive/2026-12-01-add-pgx-rule-catalog/`; its delta specs are synced
   into the main specs `openspec/specs/{analyzer-core,lint-rules,pgbouncer-compat}/spec.md`,
   which are now the source of truth for behavior.
-- Implemented: phases P1 (pure AST) and P2 (SSA) — 25 rules, 3 of them off by default.
+- OpenSpec change `recalibrate-rule-catalog` (2026-12): `pgx-rollback-no-defer` merged
+  into `pgx-missing-rollback`; `pgx-external-call-in-tx` raised to Medium;
+  `pgx-pool-config` and `pgx-pgerror-code` moved off the default set.
+- Implemented: phases P1 (pure AST) and P2 (SSA) — 24 rules, 5 of them off by default
+  (implemented rules only; batch-atomicity and copyfrom-limits are P3/not implemented).
   P3 (SQL-AST) and P4 (schema from migrations) are follow-up changes.
 - Layout: `internal/analysis` (rule registry, config, flag registration, `RouteArgs`),
   `internal/registry` (links the rule packages; never imported by `internal/analysis`),
@@ -57,8 +61,9 @@ linter diagnostics MUST be in English. No Russian or any other language anywhere
   rule reports only when its phase is enabled via configuration flags. Later-phase
   infrastructure is never a hard dependency of earlier-phase rules.
 - Off-by-default rules (`pgx-rowto-missing`, `pgx-pool-stat-metrics`,
-  `pgx-tracer-missing`, `pgx-batch-atomicity`, `pgx-copyfrom-limits`) never fire under
-  the default configuration.
+  `pgx-tracer-missing`, `pgx-batch-atomicity`, `pgx-copyfrom-limits`,
+  `pgx-pool-config`, `pgx-pgerror-code`) never fire under the default
+  configuration.
 - A rule joins the default set only after its false-positive rate is measured on a
   corpus of real open-source projects.
 - Do not duplicate `errcheck` (statement-level `Scan`) and `txbypass` (transaction bypass

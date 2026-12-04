@@ -13,6 +13,16 @@ func TestRule(t *testing.T) {
 	analysistest.Run(t, analysistest.TestData(), a, "a", "b")
 }
 
+func TestOffByDefault(t *testing.T) {
+	cfg := &analysis.Config{}
+	if cfg.IsEnabled(rule.ID) {
+		t.Error("pgx-pool-config must be off by default")
+	}
+	if !rule.OffByDefault {
+		t.Error("rule must be registered off-by-default")
+	}
+}
+
 func TestRuleMetadata(t *testing.T) {
 	if rule.ID != "pgx-pool-config" {
 		t.Errorf("ID = %s", rule.ID)

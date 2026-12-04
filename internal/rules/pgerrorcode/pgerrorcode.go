@@ -16,11 +16,12 @@ import (
 )
 
 var rule = &analysis.Rule{
-	ID:       "pgx-pgerror-code",
-	Severity: analysis.SeverityMedium,
-	Phase:    analysis.Phase2,
-	Doc:      "40P01/40001 handling lacks a retry, or the retry loop omits errors.As and the code check",
-	DocURL:   "https://pkg.go.dev/github.com/jackc/pgx/v5/pgconn#PgError",
+	ID:           "pgx-pgerror-code",
+	Severity:     analysis.SeverityInfo,
+	Phase:        analysis.Phase2,
+	OffByDefault: true,
+	Doc:          "40P01/40001 handling lacks a retry, or the retry loop omits errors.As and the code check",
+	DocURL:       "https://pkg.go.dev/github.com/jackc/pgx/v5/pgconn#PgError",
 	Example: &analysis.RuleExample{
 		Bad: `func update(ctx context.Context, pool *pgxpool.Pool) error {
     _, err := pool.Exec(ctx, "UPDATE t SET x=1")

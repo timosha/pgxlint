@@ -19,7 +19,7 @@ import (
 
 var rule = &analysis.Rule{
 	ID:       "pgx-external-call-in-tx",
-	Severity: analysis.SeverityInfo,
+	Severity: analysis.SeverityMedium,
 	Phase:    analysis.Phase2,
 	Doc:      "an external client call (net/http, Redis, gRPC) inside an open transaction",
 	DocURL:   "https://pkg.go.dev/github.com/jackc/pgx/v5#Tx",

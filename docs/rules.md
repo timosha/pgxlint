@@ -11,21 +11,20 @@ Regenerate with `UPDATE_DOCS=1 go test ./internal/registry/ -run TestDocsUpToDat
 | [pgx-begin-err-unchecked](#pgx-begin-err-unchecked) | High | on | a tx value is used before the err returned by Begin is checked |
 | [pgx-conn-in-service](#pgx-conn-in-service) | Medium | on | a *pgx.Conn declared in a package outside the allowlist |
 | [pgx-error-is-check](#pgx-error-is-check) | Medium | on | pgx sentinels compared with == instead of errors.Is; PgError via type assertion instead of errors.As |
+| [pgx-sql-errnorows](#pgx-sql-errnorows) | High | on | a native pgx error is compared against sql.ErrNoRows, which never matches |
 | [pgx-exec-in-loop](#pgx-exec-in-loop) | Medium | on | Exec/Query inside a for loop over a collection without Batch/CopyFrom |
-| [pgx-pool-config](#pgx-pool-config) | Low | on | pool configuration without an explicit MaxConns or MaxConnLifetimeJitter |
+| [pgx-pool-config](#pgx-pool-config) | Low | off | pool configuration without an explicit MaxConns or MaxConnLifetimeJitter |
 | [pgx-pool-stat-metrics](#pgx-pool-stat-metrics) | Info | off | a pgxpool.Pool is created in a package that never accesses Stat() |
 | [pgx-queryrow-scan-err](#pgx-queryrow-scan-err) | High | on | the err from QueryRow(...).Scan is overwritten before its first check |
-| [pgx-rollback-no-defer](#pgx-rollback-no-defer) | Info | on | Rollback called only in a branch without defer; the connection leaks on panic |
-| [pgx-rows-close-missing](#pgx-rows-close-missing) | High | on | a pgx.Rows value is never closed in the function that obtained it |
 | [pgx-rows-err-missing](#pgx-rows-err-missing) | High | on | a manually iterated pgx.Rows value never has Err() checked after the loop |
+| [pgx-rows-close-missing](#pgx-rows-close-missing) | High | on | a pgx.Rows value is never closed in the function that obtained it |
 | [pgx-rowto-missing](#pgx-rowto-missing) | Info | off | a manual rows.Next/rows.Scan loop instead of pgx.CollectRows with a RowTo* collector |
-| [pgx-sql-errnorows](#pgx-sql-errnorows) | High | on | a native pgx error is compared against sql.ErrNoRows, which never matches |
 | [pgx-stdlib-import](#pgx-stdlib-import) | High | on | sql.Open("pgx"/"pgx/v5") without a blank import of pgx/v5/stdlib |
 | [pgx-tracer-missing](#pgx-tracer-missing) | Info | off | a connection or pool is created without ConnConfig.Tracer set in the package |
 | [pgx-v4-import](#pgx-v4-import) | Medium | on | a single package imports both pgx/v4 and pgx/v5 |
 | [pgx-namedargs-mix](#pgx-namedargs-mix) | Medium | on | constant SQL mixes positional $n and named @name placeholders (pgx.NamedArgs) |
 | [pgx-placeholder-count](#pgx-placeholder-count) | High | on | the number of $n placeholders differs from the number of call arguments |
-| [pgx-missing-rollback](#pgx-missing-rollback) | High | on | no defer tx.Rollback and no Rollback reachable after Begin |
+| [pgx-missing-rollback](#pgx-missing-rollback) | High | on | no defer tx.Rollback: no Rollback at all, or Rollback only in a branch without defer |
 
 ### pgx-begin-func-hint
 
@@ -174,6 +173,47 @@ False positives:
 - not flagged when the compared sentinel belongs to database/sql (e.g. err == sql.ErrNoRows): that check is the pgx-sql-errnorows domain, not this rule
 - a *pgconn.PgError type assertion is false-positive-leaning with a pgx-native driver (the error is returned unwrapped there); the errors.As guidance matters for the database/sql path (measured on the calibration corpus)
 
+### pgx-sql-errnorows
+
+High · default on · [docs](https://pkg.go.dev/github.com/jackc/pgx/v5#ErrNoRows)
+
+a native pgx error is compared against sql.ErrNoRows, which never matches
+
+Vulnerable code:
+
+```go
+func findName(ctx context.Context, pool *pgxpool.Pool) error {
+    var name string
+    err := pool.QueryRow(ctx, "SELECT name FROM users").Scan(&name)
+    if err == sql.ErrNoRows { // ← pgx-sql-errnorows
+        return err
+    }
+    return err
+}
+```
+
+Diagnostic:
+
+`comparison with sql.ErrNoRows never matches a pgx error; use pgx.ErrNoRows`
+
+Fixed code:
+
+```go
+func findName(ctx context.Context, pool *pgxpool.Pool) error {
+    var name string
+    err := pool.QueryRow(ctx, "SELECT name FROM users").Scan(&name)
+    if errors.Is(err, pgx.ErrNoRows) {
+        return err
+    }
+    return err
+}
+```
+
+False positives:
+
+- not flagged when the error is compared with pgx.ErrNoRows (the sentinel that matches native pgx calls)
+- not flagged when the compared error has no native pgx origin (e.g. errors.Is(err, sql.ErrNoRows) on an arbitrary error)
+
 ### pgx-exec-in-loop
 
 Medium · default on · [docs](https://pkg.go.dev/github.com/jackc/pgx/v5#Batch)
@@ -215,7 +255,7 @@ False positives:
 
 ### pgx-pool-config
 
-Low · default on · [docs](https://pkg.go.dev/github.com/jackc/pgx/v5/pgxpool#Config.MaxConns)
+Low · default off · [docs](https://pkg.go.dev/github.com/jackc/pgx/v5/pgxpool#Config.MaxConns)
 
 pool configuration without an explicit MaxConns or MaxConnLifetimeJitter
 
@@ -331,107 +371,6 @@ False positives:
 - not flagged when the function returns error and every overwrite before the first check wraps the original error (fmt.Errorf("...: %w", err)) — the P2 wrapper suppression
 - not flagged for pool.QueryRow(...).Scan(...) used as a statement without an err assignment (errcheck's domain)
 
-### pgx-rollback-no-defer
-
-Info · default on · [docs](https://pkg.go.dev/github.com/jackc/pgx/v5#Tx.Rollback)
-
-Rollback called only in a branch without defer; the connection leaks on panic
-
-Vulnerable code:
-
-```go
-func transfer(ctx context.Context, pool *pgxpool.Pool) error {
-    tx, err := pool.Begin(ctx) // ← pgx-rollback-no-defer
-    if err != nil {
-        return err
-    }
-    if _, err := tx.Exec(ctx, "SELECT 1"); err != nil {
-        _ = tx.Rollback(ctx)
-        return err
-    }
-    return tx.Commit(ctx)
-}
-```
-
-Diagnostic:
-
-`Rollback is called only in a branch without defer; a panic leaks the connection — use defer tx.Rollback(ctx)`
-
-Fixed code:
-
-```go
-func transfer(ctx context.Context, pool *pgxpool.Pool) error {
-    tx, err := pool.Begin(ctx)
-    if err != nil {
-        return err
-    }
-    defer tx.Rollback(ctx)
-    if _, err := tx.Exec(ctx, "SELECT 1"); err != nil {
-        return err
-    }
-    return tx.Commit(ctx)
-}
-```
-
-False positives:
-
-- not flagged when the transaction is opened via pgx.BeginFunc/pgx.BeginTxFunc (pgx manages the rollback)
-- not flagged when a deferred tx.Rollback(ctx) is present
-- not flagged when the transaction value is returned from the function (a tx factory)
-
-### pgx-rows-close-missing
-
-High · default on · [docs](https://pkg.go.dev/github.com/jackc/pgx/v5#Rows.Close)
-
-a pgx.Rows value is never closed in the function that obtained it
-
-Vulnerable code:
-
-```go
-func users(ctx context.Context, pool *pgxpool.Pool) error {
-    rows, err := pool.Query(ctx, "SELECT id, name FROM users") // ← pgx-rows-close-missing
-    if err != nil {
-        return err
-    }
-    for rows.Next() {
-        var v int
-        if err := rows.Scan(&v); err != nil {
-            return err
-        }
-    }
-    return rows.Err()
-}
-```
-
-Diagnostic:
-
-`rows from Query are never closed: an early return leaves the connection held; add defer rows.Close()`
-
-Fixed code:
-
-```go
-func users(ctx context.Context, pool *pgxpool.Pool) error {
-    rows, err := pool.Query(ctx, "SELECT id, name FROM users")
-    if err != nil {
-        return err
-    }
-    defer rows.Close()
-    for rows.Next() {
-        var v int
-        if err := rows.Scan(&v); err != nil {
-            return err
-        }
-    }
-    return rows.Err()
-}
-```
-
-False positives:
-
-- not flagged when rows.Close() is called in the function, via defer or explicitly
-- not flagged when rows is consumed by a pgx collector (pgx.CollectRows, pgx.CollectOneRow, pgx.CollectExactlyOneRow, pgx.ForEachRow, pgx.AppendRows)
-- not flagged when the close duty is transferred: rows is returned to the caller, stored into a composite value or struct field, or sent over a channel; a close in a same-package helper is a documented false positive — mitigate with defer rows.Close()
-
 ### pgx-rows-err-missing
 
 High · default on · [docs](https://pkg.go.dev/github.com/jackc/pgx/v5#Rows.Err)
@@ -486,6 +425,59 @@ False positives:
 - not flagged when rows is consumed by a pgx collector (pgx.CollectRows, pgx.CollectOneRow, pgx.CollectExactlyOneRow, pgx.ForEachRow, pgx.AppendRows)
 - a deferred rows.Err() does not count as a check — the deferred result is discarded
 
+### pgx-rows-close-missing
+
+High · default on · [docs](https://pkg.go.dev/github.com/jackc/pgx/v5#Rows.Close)
+
+a pgx.Rows value is never closed in the function that obtained it
+
+Vulnerable code:
+
+```go
+func users(ctx context.Context, pool *pgxpool.Pool) error {
+    rows, err := pool.Query(ctx, "SELECT id, name FROM users") // ← pgx-rows-close-missing
+    if err != nil {
+        return err
+    }
+    for rows.Next() {
+        var v int
+        if err := rows.Scan(&v); err != nil {
+            return err
+        }
+    }
+    return rows.Err()
+}
+```
+
+Diagnostic:
+
+`rows from Query are never closed: an early return leaves the connection held; add defer rows.Close()`
+
+Fixed code:
+
+```go
+func users(ctx context.Context, pool *pgxpool.Pool) error {
+    rows, err := pool.Query(ctx, "SELECT id, name FROM users")
+    if err != nil {
+        return err
+    }
+    defer rows.Close()
+    for rows.Next() {
+        var v int
+        if err := rows.Scan(&v); err != nil {
+            return err
+        }
+    }
+    return rows.Err()
+}
+```
+
+False positives:
+
+- not flagged when rows.Close() is called in the function, via defer or explicitly
+- not flagged when rows is consumed by a pgx collector (pgx.CollectRows, pgx.CollectOneRow, pgx.CollectExactlyOneRow, pgx.ForEachRow, pgx.AppendRows)
+- not flagged when the close duty is transferred: rows is returned to the caller, stored into a composite value or struct field, or sent over a channel; a close in a same-package helper is a documented false positive — mitigate with defer rows.Close()
+
 ### pgx-rowto-missing
 
 Info · default off · [docs](https://pkg.go.dev/github.com/jackc/pgx/v5#CollectRows)
@@ -534,47 +526,6 @@ False positives:
 
 - not reported under the default configuration — the rule is off-by-default and must be enabled explicitly
 - not flagged when the loop condition is not a pgx rows.Next() call or the body does not call rows.Scan on the iterated rows (e.g. pgx.CollectRows is used)
-
-### pgx-sql-errnorows
-
-High · default on · [docs](https://pkg.go.dev/github.com/jackc/pgx/v5#ErrNoRows)
-
-a native pgx error is compared against sql.ErrNoRows, which never matches
-
-Vulnerable code:
-
-```go
-func findName(ctx context.Context, pool *pgxpool.Pool) error {
-    var name string
-    err := pool.QueryRow(ctx, "SELECT name FROM users").Scan(&name)
-    if err == sql.ErrNoRows { // ← pgx-sql-errnorows
-        return err
-    }
-    return err
-}
-```
-
-Diagnostic:
-
-`comparison with sql.ErrNoRows never matches a pgx error; use pgx.ErrNoRows`
-
-Fixed code:
-
-```go
-func findName(ctx context.Context, pool *pgxpool.Pool) error {
-    var name string
-    err := pool.QueryRow(ctx, "SELECT name FROM users").Scan(&name)
-    if errors.Is(err, pgx.ErrNoRows) {
-        return err
-    }
-    return err
-}
-```
-
-False positives:
-
-- not flagged when the error is compared with pgx.ErrNoRows (the sentinel that matches native pgx calls)
-- not flagged when the compared error has no native pgx origin (e.g. errors.Is(err, sql.ErrNoRows) on an arbitrary error)
 
 ### pgx-stdlib-import
 
@@ -774,7 +725,7 @@ False positives:
 
 High · default on · [docs](https://pkg.go.dev/github.com/jackc/pgx/v5#Tx.Rollback)
 
-no defer tx.Rollback and no Rollback reachable after Begin
+no defer tx.Rollback: no Rollback at all, or Rollback only in a branch without defer
 
 Vulnerable code:
 
@@ -808,23 +759,23 @@ func doWork(ctx context.Context, conn *pgx.Conn) error {
 False positives:
 
 - not flagged when the transaction value is returned from the function (a tx factory) or when it is opened via pgx.BeginFunc / pgx.BeginTxFunc
-- not flagged when any Rollback call on the tx is present in the function body — a Rollback without defer is the pgx-rollback-no-defer domain
+- not flagged when a deferred tx.Rollback(ctx) is present; with the P2 phase active, Rollback reachable on every path also suppresses the report
 - not flagged in _test.go files (skipped by the default skip-tests configuration)
 
 ## P2
 
 | Rule | Severity | Default | Description |
 |---|---|---|---|
-| [pgx-pgerror-code](#pgx-pgerror-code) | Medium | on | 40P01/40001 handling lacks a retry, or the retry loop omits errors.As and the code check |
+| [pgx-pgerror-code](#pgx-pgerror-code) | Info | off | 40P01/40001 handling lacks a retry, or the retry loop omits errors.As and the code check |
 | [pgx-acquire-release](#pgx-acquire-release) | High | on | a connection from pool.Acquire is not released on some path |
 | [pgx-batch-close](#pgx-batch-close) | High | on | a pgx.BatchResults value from SendBatch is not closed on some path |
-| [pgx-external-call-in-tx](#pgx-external-call-in-tx) | Info | on | an external client call (net/http, Redis, gRPC) inside an open transaction |
+| [pgx-external-call-in-tx](#pgx-external-call-in-tx) | Medium | on | an external client call (net/http, Redis, gRPC) inside an open transaction |
 | [pgx-tx-pool-bypass](#pgx-tx-pool-bypass) | High | on | pool Query/QueryRow/Exec/SendBatch/CopyFrom/Begin on the same pool inside an open transaction (pgx #2499) |
 | [pgx-tx-use-after-close](#pgx-tx-use-after-close) | High | on | a pgx.Tx method is called after Commit/Rollback of the same transaction |
 
 ### pgx-pgerror-code
 
-Medium · default on · [docs](https://pkg.go.dev/github.com/jackc/pgx/v5/pgconn#PgError)
+Info · default off · [docs](https://pkg.go.dev/github.com/jackc/pgx/v5/pgconn#PgError)
 
 40P01/40001 handling lacks a retry, or the retry loop omits errors.As and the code check
 
@@ -952,7 +903,7 @@ False positives:
 
 ### pgx-external-call-in-tx
 
-Info · default on · [docs](https://pkg.go.dev/github.com/jackc/pgx/v5#Tx)
+Medium · default on · [docs](https://pkg.go.dev/github.com/jackc/pgx/v5#Tx)
 
 an external client call (net/http, Redis, gRPC) inside an open transaction
 
@@ -1101,7 +1052,7 @@ False positives:
 
 ## Off-by-default policy
 
-Speculative rules (`pgx-rowto-missing`, `pgx-tracer-missing`, `pgx-pool-stat-metrics`, and the deferred P3 rules `pgx-batch-atomicity`, `pgx-copyfrom-limits`) never fire under the default configuration; enable them explicitly in the settings.
+Rules marked `off` in the tables above (`pgx-rowto-missing`, `pgx-pool-config`, `pgx-pgerror-code`, `pgx-pool-stat-metrics`, `pgx-tracer-missing`, and the deferred P3 rules `pgx-batch-atomicity`, `pgx-copyfrom-limits`) never fire under the default configuration; enable them explicitly in the settings.
 
 Severity mechanics: one rule = one stable ID = exactly one severity;
 diagnostics carry the `[rule-id] Severity:` prefix.

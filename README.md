@@ -16,7 +16,8 @@ in [docs/rules.md](docs/rules.md) (generated from the rule registry).
 Highlights:
 
 - `pgx-missing-rollback` — a transaction without a deferred Rollback
-  leaks the connection on panic.
+  leaks the connection on panic; Rollback called only in a branch
+  without defer is reported as well.
 - `pgx-tx-pool-bypass` — pool queries and a nested `Begin` on the same
   pool inside an open transaction: a self-deadlock risk (pgx #2499).
 - `pgx-batch-close` / `pgx-acquire-release` — unclosed `BatchResults`
@@ -90,11 +91,18 @@ flags: `-json` (JSON output for tooling), `-c=N` (context lines), and
 `-flags` (list all flags). They combine freely with pgxlint flags, e.g.
 `pgxlint -skip-tests=false -json ./...`.
 
-Speculative rules (`pgx-rowto-missing`, `pgx-tracer-missing`,
-`pgx-pool-stat-metrics`) are off by default; a rule joins the default
-set only after its false-positive rate is measured on a corpus of real
-open-source pgx v5 projects
+Rules off by default: the speculative `pgx-rowto-missing`,
+`pgx-tracer-missing`, `pgx-pool-stat-metrics`, plus `pgx-pool-config`
+and `pgx-pgerror-code`, disabled after corpus calibration; a rule joins
+the default set only after its false-positive rate is measured on a
+corpus of real open-source pgx v5 projects
 ([docs/corpus-calibration.md](docs/corpus-calibration.md)).
+
+Migration note: the rule ID `pgx-rollback-no-defer` no longer exists —
+its detection was merged into `pgx-missing-rollback`. Remove it from
+your configuration: the standalone driver fails with "flag provided
+but not defined" on the stale flag, and golangci-lint `enabled` /
+`disabled` lists silently ignore the stale ID.
 
 When `pgx-rows-close-missing` is enabled, disable sqlclosecheck for pgx
 code to avoid duplicate reports: pgxlint covers every `pgx.Rows` value,
@@ -148,10 +156,11 @@ https://github.com/timosha/pgxlint) into this repository.
 3. Configure rules
    - The default rule set is enabled out of the box; do not disable any
      rule before you have seen real findings.
-   - Speculative rules are off by default: pgx-rowto-missing,
-     pgx-tracer-missing, pgx-pool-stat-metrics. Enable them one at a time,
-     review what they report, and keep only those that are useful for this
-     codebase.
+   - Off-by-default rules: pgx-rowto-missing, pgx-tracer-missing,
+     pgx-pool-stat-metrics (speculative), plus pgx-pool-config and
+     pgx-pgerror-code (disabled after corpus calibration). Enable them
+     one at a time, review what they report, and keep only those that
+     are useful for this codebase.
    - Standalone driver flags: -<rule-id>=true|false for any rule (for
      example -pgx-rowto-missing=true) and -skip-tests=false to include
      _test.go files.

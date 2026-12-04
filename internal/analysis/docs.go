@@ -3,8 +3,66 @@ package analysis
 import (
 	"bytes"
 	"fmt"
+	"sort"
 	"strings"
 )
+
+// ruleOrder pins the presentation order of rule IDs in the generated
+// docs within each phase. It cannot rely on registration order: the
+// toolchain initializes rule packages in dependency-resolution order,
+// not in the import declaration order of internal/rules/rules.go, so
+// the order is pinned explicitly. Related rules are kept adjacent
+// (error comparison, rows lifecycle); IDs not listed keep their
+// registration order after the listed ones.
+var ruleOrder = []string{
+	// P1
+	"pgx-begin-func-hint",
+	"pgx-begin-err-unchecked",
+	"pgx-conn-in-service",
+	"pgx-error-is-check",
+	"pgx-sql-errnorows",
+	"pgx-exec-in-loop",
+	"pgx-pool-config",
+	"pgx-pool-stat-metrics",
+	"pgx-queryrow-scan-err",
+	"pgx-rows-err-missing",
+	"pgx-rows-close-missing",
+	"pgx-rowto-missing",
+	"pgx-stdlib-import",
+	"pgx-tracer-missing",
+	"pgx-v4-import",
+	"pgx-namedargs-mix",
+	"pgx-placeholder-count",
+	"pgx-missing-rollback",
+	// P2
+	"pgx-pgerror-code",
+	"pgx-acquire-release",
+	"pgx-batch-close",
+	"pgx-external-call-in-tx",
+	"pgx-tx-pool-bypass",
+	"pgx-tx-use-after-close",
+}
+
+// docOrder returns rules sorted by their position in ruleOrder (stable
+// for unlisted IDs, which keep their registration order at the end).
+func docOrder(rules []*Rule) []*Rule {
+	pos := make(map[string]int, len(ruleOrder))
+	for i, id := range ruleOrder {
+		pos[id] = i
+	}
+	rank := make(map[*Rule]int, len(rules))
+	for i, r := range rules {
+		if p, ok := pos[r.ID]; ok {
+			rank[r] = p
+		} else {
+			rank[r] = len(ruleOrder) + i
+		}
+	}
+	out := make([]*Rule, len(rules))
+	copy(out, rules)
+	sort.SliceStable(out, func(i, j int) bool { return rank[out[i]] < rank[out[j]] })
+	return out
+}
 
 // RenderRulesMarkdown renders the rule catalog as markdown (used by the
 // registry docs test to keep docs/rules.md in sync with the registry).
@@ -24,6 +82,7 @@ func RenderRulesMarkdown() string {
 		if len(rules) == 0 {
 			continue
 		}
+		rules = docOrder(rules)
 		fmt.Fprintf(&buf, "## %s\n\n", phase)
 		buf.WriteString("| Rule | Severity | Default | Description |\n")
 		buf.WriteString("|---|---|---|---|\n")
@@ -41,7 +100,8 @@ func RenderRulesMarkdown() string {
 	}
 
 	buf.WriteString("## Off-by-default policy\n\n")
-	buf.WriteString("Speculative rules (`pgx-rowto-missing`, `pgx-tracer-missing`, `pgx-pool-stat-metrics`,")
+	buf.WriteString("Rules marked `off` in the tables above (`pgx-rowto-missing`, `pgx-pool-config`,")
+	buf.WriteString(" `pgx-pgerror-code`, `pgx-pool-stat-metrics`, `pgx-tracer-missing`,")
 	buf.WriteString(" and the deferred P3 rules `pgx-batch-atomicity`, `pgx-copyfrom-limits`)")
 	buf.WriteString(" never fire under the default configuration; enable them explicitly in the settings.\n\n")
 	buf.WriteString("Severity mechanics: one rule = one stable ID = exactly one severity;\n")

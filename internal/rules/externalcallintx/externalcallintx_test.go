@@ -17,7 +17,7 @@ func TestRuleMetadata(t *testing.T) {
 	if rule.ID != "pgx-external-call-in-tx" {
 		t.Errorf("ID = %s", rule.ID)
 	}
-	if rule.Severity != analysis.SeverityInfo {
+	if rule.Severity != analysis.SeverityMedium {
 		t.Errorf("severity = %s", rule.Severity)
 	}
 	if rule.Phase != analysis.Phase2 {

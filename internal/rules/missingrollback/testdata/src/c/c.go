@@ -29,11 +29,13 @@ func renamedWithoutRollback(ctx context.Context, pool *pgxpool.Pool) error {
 	return tx2.Commit(ctx)
 }
 
-// Rollback on every path (both branches) without defer — at P2 this is
-// compliant (exact reachability), unlike the P1 heuristic which treats
-// any Rollback as handling.
+// Rollback on every path (both branches) without defer. Without an SSA
+// body the rename-aware fallback cannot verify reachability and reports
+// it like the P1 heuristic: a panic unwinds without rolling back. Under
+// the exact P2 engine this shape is compliant (every exit path rolls
+// back).
 func rollbackEveryPath(ctx context.Context, pool *pgxpool.Pool) error {
-	tx, err := pool.Begin(ctx)
+	tx, err := pool.Begin(ctx) // want `\[pgx-missing-rollback\]`
 	if err != nil {
 		return err
 	}

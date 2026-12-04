@@ -18,7 +18,6 @@ import (
 	_ "github.com/timosha/pgxlint/internal/rules/poolconfig"
 	_ "github.com/timosha/pgxlint/internal/rules/poolstatmetrics"
 	_ "github.com/timosha/pgxlint/internal/rules/queryrowscanerr"
-	_ "github.com/timosha/pgxlint/internal/rules/rollbacknodefer"
 	_ "github.com/timosha/pgxlint/internal/rules/rowsclosemissing"
 	_ "github.com/timosha/pgxlint/internal/rules/rowserrmissing"
 	_ "github.com/timosha/pgxlint/internal/rules/rowtomissing"

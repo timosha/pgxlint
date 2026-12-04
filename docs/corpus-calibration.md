@@ -37,7 +37,7 @@ the default configuration.
 | Rule | Corpus findings | Decision |
 |---|---|---|
 | pgx-missing-rollback | 0 after calibration | Default set (High) |
-| pgx-rollback-no-defer | 0 after calibration | Default set (Info) |
+| pgx-rollback-no-defer | 0 after calibration | Merged into pgx-missing-rollback in recalibrate-rule-catalog (2026-12); the rule ID no longer exists |
 | pgx-begin-err-unchecked | 0 after calibration | Default set (High) |
 | pgx-begin-func-hint | 0 after calibration | Default set (Info) |
 | pgx-queryrow-scan-err | 0 after calibration | Default set (High) |
@@ -46,15 +46,15 @@ the default configuration.
 | pgx-placeholder-count | 0 after calibration | Default set (High) |
 | pgx-v4-import | 0 | Default set (Medium) |
 | pgx-exec-in-loop | 2 — pgx demo/example programs | Default set (Medium); examples are deliberately minimal |
-| pgx-pool-config | 1 — the url-shortener example | Default set (Low) |
+| pgx-pool-config | 1 — the url-shortener example; 12 more in the 13-project run (false-positive class #3 below, indirect pool configuration) | Off-by-default (Low) since recalibrate-rule-catalog (2026-12) |
 | pgx-conn-in-service | 56 — 53 in the pgx driver repo itself (its own `Conn` type), 3 in river's shared-conn test helper | Default set (Medium); by-definition true positives, the allowlist (`conn-allowlist`) is the mitigation; the driver repo is inherently out of scope |
 | pgx-stdlib-import | 3 — the stdlib package's own tests (it IS the registration point) | Default set (High); driver-repo-specific |
 | pgx-batch-close | 0 after calibration | Default set (High) |
 | pgx-acquire-release | 0 | Default set (High) |
 | pgx-tx-pool-bypass | 0 after calibration | Default set (High) |
 | pgx-tx-use-after-close | 0 after calibration | Default set (High) |
-| pgx-external-call-in-tx | 0 | Default set (Info) |
-| pgx-pgerror-code | 0 | Default set (Medium) |
+| pgx-external-call-in-tx | 0 | Default set (Medium) since recalibrate-rule-catalog (2026-12) |
+| pgx-pgerror-code | 0 | Off-by-default (Info) since recalibrate-rule-catalog (2026-12) |
 | pgx-rowto-missing | off-by-default | Stays off-by-default until measured with the rule enabled |
 | pgx-tracer-missing | off-by-default | Stays off-by-default until measured with the rule enabled |
 | pgx-pool-stat-metrics | off-by-default | Stays off-by-default until measured with the rule enabled |
@@ -165,5 +165,12 @@ ownership-transfer semantics of `pgx-rows-close-missing`: 14 findings
 disappeared, leaving one genuine leak and one documented helper-close
 false positive. The genuine findings concentrate in
 `pgx-rows-err-missing` (5 unchecked `rows.Err()` loops), which justifies
-its High severity. No rule moves to off-by-default. The off-by-default
-rules keep their status per the lint-rules spec.
+its High severity. In this run no rule moved to off-by-default; the
+off-by-default rules kept their status per the lint-rules spec.
+
+Follow-up recalibration (change `recalibrate-rule-catalog`, 2026-12):
+`pgx-pool-config` and `pgx-pgerror-code` moved off the default set —
+based on false-positive class #3 (indirect pool configuration) and the
+advisory nature of the SQLSTATE-code hints — and `pgx-rollback-no-defer`
+was merged into `pgx-missing-rollback`; the `pgx-external-call-in-tx`
+severity rose from Info to Medium.

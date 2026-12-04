@@ -1,6 +1,6 @@
 // Package missingrollback implements the pgx-missing-rollback rule (P1
-// heuristic): a transaction opened with Begin has no deferred Rollback
-// and no Rollback reachable in the same block.
+// heuristic): a transaction opened with Begin has no deferred Rollback —
+// either no Rollback at all, or Rollback only in a branch without defer.
 package missingrollback
 
 import (
@@ -15,7 +15,7 @@ var rule = &analysis.Rule{
 	ID:       "pgx-missing-rollback",
 	Severity: analysis.SeverityHigh,
 	Phase:    analysis.Phase1,
-	Doc:      "no defer tx.Rollback and no Rollback reachable after Begin",
+	Doc:      "no defer tx.Rollback: no Rollback at all, or Rollback only in a branch without defer",
 	DocURL:   "https://pkg.go.dev/github.com/jackc/pgx/v5#Tx.Rollback",
 	Example: &analysis.RuleExample{
 		Bad: `func doWork(ctx context.Context, conn *pgx.Conn) error {
@@ -35,7 +35,7 @@ var rule = &analysis.Rule{
     return tx.Commit(ctx)
 }`,
 		FalsePositives: "not flagged when the transaction value is returned from the function (a tx factory) or when it is opened via pgx.BeginFunc / pgx.BeginTxFunc\n" +
-			"not flagged when any Rollback call on the tx is present in the function body — a Rollback without defer is the pgx-rollback-no-defer domain\n" +
+			"not flagged when a deferred tx.Rollback(ctx) is present; with the P2 phase active, Rollback reachable on every path also suppresses the report\n" +
 			"not flagged in _test.go files (skipped by the default skip-tests configuration)",
 	},
 }
@@ -76,8 +76,8 @@ func run(pass *goa.Pass) {
 	}
 }
 
-// checkFunc reports functions where a tx from Begin has no Rollback
-// handling at all (neither deferred nor in a branch).
+// checkFunc reports transactions from Begin without a deferred Rollback:
+// either no Rollback at all, or Rollback only in a branch without defer.
 func checkFunc(pass *goa.Pass, fn *ast.FuncDecl) {
 	body := fn.Body
 
@@ -100,13 +100,15 @@ func checkFunc(pass *goa.Pass, fn *ast.FuncDecl) {
 		if rulesutil.DeferredRollback(body, tx.Ident.Name) {
 			continue
 		}
-		if hasAnyRollback(body, tx.Ident.Name) {
-			// Rollback present without defer: the pgx-rollback-no-defer
-			// domain (or adequate branch handling) — not flagged here.
+		if !hasAnyRollback(body, tx.Ident.Name) {
+			pass.Report(analysis.Diagnosticf(rule, tx.Assign.Pos(),
+				"transaction from Begin has no deferred Rollback; a panic or early return leaks the connection"))
 			continue
 		}
+		// Rollback present but never deferred: a panic unwinds without
+		// rolling back and leaks the connection.
 		pass.Report(analysis.Diagnosticf(rule, tx.Assign.Pos(),
-			"transaction from Begin has no deferred Rollback; a panic or early return leaks the connection"))
+			"Rollback is called only in a branch without defer; a panic leaks the connection — use defer tx.Rollback(ctx)"))
 	}
 }
 
