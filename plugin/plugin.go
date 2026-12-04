@@ -27,6 +27,9 @@ type settings struct {
 	// ExternalCallPackages lists marker packages for
 	// pgx-external-call-in-tx.
 	ExternalCallPackages []string `json:"external-call-packages"`
+	// SkipTests skips _test.go files; nil means skip, matching the
+	// standalone driver default.
+	SkipTests *bool `json:"skip-tests"`
 }
 
 func init() {
@@ -47,6 +50,7 @@ func (s *settings) toConfig() *analysis.Config {
 		Enabled:              s.Enabled,
 		ConnAllowlist:        s.ConnAllowlist,
 		ExternalCallPackages: s.ExternalCallPackages,
+		SkipTests:            s.SkipTests,
 	}
 }
 

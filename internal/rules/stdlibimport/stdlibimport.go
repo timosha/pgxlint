@@ -38,7 +38,7 @@ func openDB(dsn string) (*sql.DB, error) {
 func openDB(dsn string) (*sql.DB, error) {
     return sql.Open("pgx", dsn)
 }`,
-		FalsePositives: "not flagged when the package contains a blank import of github.com/jackc/pgx/v5/stdlib, or when the driver name is not \"pgx\"/\"pgx/v5\"\nknown limitation: the driver may be registered in another package (e.g. in main); registering stdlib centrally suppresses the report\nknown limitation: the sql.Open scan does not honor skip-tests, so a test relying on cross-package registration is reported",
+		FalsePositives: "not flagged when the package contains a blank import of github.com/jackc/pgx/v5/stdlib, or when the driver name is not \"pgx\"/\"pgx/v5\"\nknown limitation: the driver may be registered in another package (e.g. in main); registering stdlib centrally suppresses the report\ntest files are skipped under the default skip-tests configuration",
 	},
 }
 
@@ -64,11 +64,11 @@ func newAnalyzer(cfg *analysis.Config) *goa.Analyzer {
 var pgxDriverNames = map[string]bool{"pgx": true, "pgx/v5": true}
 
 func run(pass *goa.Pass) {
+	// The blank-import suppression is package-wide: a blank stdlib import
+	// in any file of the package — including _test.go files — registers
+	// the driver for the whole package.
 	hasBlankStdlib := false
 	for _, file := range pass.Files {
-		if analysis.SkipTestFile(pass.Fset, file) {
-			continue
-		}
 		for _, spec := range file.Imports {
 			path := analysis.PkgOf(spec)
 			if path == analysis.PathStdlib && spec.Name != nil && spec.Name.Name == "_" {
@@ -81,6 +81,9 @@ func run(pass *goa.Pass) {
 	}
 
 	for _, file := range pass.Files {
+		if analysis.SkipTestFile(pass.Fset, file) {
+			continue
+		}
 		ast.Inspect(file, func(n ast.Node) bool {
 			call, ok := n.(*ast.CallExpr)
 			if !ok {

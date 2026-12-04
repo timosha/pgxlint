@@ -567,7 +567,7 @@ False positives:
 
 - not flagged when the package contains a blank import of github.com/jackc/pgx/v5/stdlib, or when the driver name is not "pgx"/"pgx/v5"
 - known limitation: the driver may be registered in another package (e.g. in main); registering stdlib centrally suppresses the report
-- known limitation: the sql.Open scan does not honor skip-tests, so a test relying on cross-package registration is reported
+- test files are skipped under the default skip-tests configuration
 
 ### pgx-tracer-missing
 
