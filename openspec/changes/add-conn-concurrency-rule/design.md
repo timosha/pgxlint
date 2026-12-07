@@ -1,0 +1,278 @@
+# Design
+
+## Context
+
+The rule targets a documented pgx invariant: `Conn` (and, by delegation, `Tx`) must
+not be shared across goroutines. The research below is verified against local
+sources; no implementation exists yet — this change starts with a decision gate
+(tasks.md §1) before any code is written.
+
+### Research findings (verified against local sources)
+
+pgx v5 (local checkout `/Users/davagin/dev/pgx`):
+
+- `pgx.Conn` doc comment, `conn.go:66-67`: "Conn is a PostgreSQL connection handle.
+  It is not safe for concurrent usage. Use a connection pool to manage access to
+  multiple database connections from multiple goroutines."
+- `pgconn.PgConn` doc comment, `pgconn/pgconn.go:77`: "PgConn is a low-level
+  PostgreSQL connection handle. It is not safe for concurrent usage."
+- `pgx.Tx` (`tx.go:153-162`): no comment mentions concurrency; the interface is
+  unsafe by construction because every `dbTx` method delegates to the underlying
+  `*Conn` (`Tx.Conn() *Conn`, `tx.go:187-188`). The rule's justification for `Tx`
+  therefore cites `conn.go:66` plus the delegation.
+- The pgx README and docs contain no statement about goroutines and `Conn`/`Tx`
+  (verified negative).
+
+go/ssa (`golang.org/x/tools@v0.52.0`, `go/ssa/ssa.go`):
+
+- `*ssa.Go` (ssa.go:1247-1263): "creates a new goroutine and calls the specified
+  function within it"; carries `Go.Call CallCommon`.
+- `*ssa.Send` (ssa.go:1290-1301): channel send (`Chan`, `X`).
+- `*ssa.MakeClosure` (ssa.go:795-811): `Fn` plus
+  `Bindings []Value // values for each free variable in Fn.FreeVars`.
+- `FreeVar` (ssa.go:427-451), `Function.FreeVars` (ssa.go:363),
+  `Function.AnonFuncs` (ssa.go:367).
+- `Value.Referrers()` (ssa.go:148-161) — the primitive for "who else uses this
+  value".
+- `*ssa.Defer` is a distinct instruction type, so deferred closures (which run on
+  the parent goroutine) are naturally excluded by anchoring on `*ssa.Go`.
+
+Scratch-fixture SSA dump (x/tools v0.52.0, Go 1.27.4, `ssa.NaiveForm`,
+2026-12-02; the program and its output lived outside the repository):
+
+- Static call: in `go conn.Ping(ctx)` with a concrete `*Conn` receiver,
+  `Go.Call.Common().Value` is the method's `*ssa.Function` and the receiver is
+  `Common().Args[0]` (a load of the variable). Invoke: with an interface
+  receiver (`Tx`), `Common().IsInvoke()` is true, `Common().Value` is the
+  receiver and `Args` does not include it.
+- A method value cannot follow `go` directly: `go conn.Ping` does not compile
+  ("expression in go must be function call"). The real form
+  `f := conn.Close; go f()` builds a `MakeClosure` of a synthetic bound-method
+  wrapper (`Close$bound`: no `Syntax()`, no `Parent()`, absent from
+  `fn.AnonFuncs`), stores it into a func-typed variable, and the `go` loads that
+  variable; the pgx value is not an operand of the `go` instruction.
+- Parameters and locals are uniformly represented as `*ssa.Alloc` slots in this
+  version (every parameter is spilled: `*t0 = conn`), so the tracking root is
+  always an `Alloc`, including for interface-typed `pgx.Tx`; no
+  `MakeInterface`/`ChangeInterface` appears between a variable and its uses.
+  Parent-side uses of a slot are `*ssa.UnOp` loads, `*ssa.Store` stores, and
+  the `*ssa.MakeClosure` that binds the slot.
+- A variable declared inside a loop body is an `Alloc` in the loop body block:
+  each iteration creates a new instance (`for ... { c := acquire(); go func() {
+  c.Exec(ctx) }() }` gives each goroutine its own `c`). A closure capturing a
+  slot declared outside the loop has no parent-side load at all; the only
+  re-executed referrer is the `MakeClosure`.
+- `defer conn.Close(ctx)` is a `*ssa.Defer` in the block where it is written;
+  its receiver load precedes the instruction, so a defer written before the
+  `go` is not "after" it even though it runs at return.
+- API notes for v0.52.0: `Value.Referrers()` returns `*[]Instruction` (may be
+  nil); `MakeClosure.Fn` is typed `ssa.Value` (assert to `*ssa.Function`);
+  `ssa.Package` exposes `Members`/`Func` and has no `Functions` method, so
+  closures are reached through `fn.AnonFuncs`.
+
+Precedent: `go/analysis/passes/loopclosure/loopclosure.go` (x/tools v0.52.0) is the
+closest existing analyzer for "value captured by an async body" — AST-only, detects
+loop variables captured by `go`/`defer` func literals and errgroup `g.Go` (goInvoke,
+loopclosure.go:216-230, via `typesinternal.IsMethodNamed`); it only checks the last
+statement of the loop body because "it's hard to prove `go` isn't followed by wait"
+(loopclosure.go:84-96, 155-202). No linter exists for pgx Conn/Tx goroutine safety
+(empty niche).
+
+pgxlint internals:
+
+- `internal/ssainfra/ssainfra.go`: P2 rules declare `Requires: ssainfra.Analyzer`
+  and no-op when `ssainfra.Pkg(pass) == nil`.
+- The tx-interval logic is private to
+  `internal/rules/txpoolbypass/txpoolbypass.go` (`checkFunc` :71, dominance helpers
+  `dominates` :275, `dominatedByAny` :285, `blockOf` :266, `sameValue` :296);
+  `rulesutil.BeginTxs` is shared, and `internal/rules/acquirerelease` already
+  duplicates the pattern.
+- Type predicates: `analysis.IsPgxConn` (`internal/analysis/pgxapi.go:81`,
+  `*pgx.Conn`), `IsPgxTx` (:75, the `pgx.Tx` interface), `IsPgxPoolConn` (:84,
+  `*pgxpool.Conn`).
+- Off-by-default P2 rule shape: `OffByDefault: true` in the `analysis.Rule` (as
+  `internal/rules/rowtomissing/rowtomissing.go:20`); enablement behavior is pinned
+  by the "A speculative rule is disabled" / "Explicit enablement" tests
+  (`TestOffByDefaultPolicy`, `internal/core/core_test.go`;
+  `internal/analysis/config.go:111`).
+
+## Goals
+
+- Detect the core bug: a `*pgx.Conn`, `*pgxpool.Conn`, or `pgx.Tx` value used by a
+  goroutine while the parent goroutine also uses it, anchored on `go` statements.
+- Keep the false-positive rate tolerable via a parent-use refinement (a sequential
+  handoff must not be flagged).
+- Ship as an off-by-default Info rule only after a measured go/no-go gate.
+
+## Non-Goals
+
+- errgroup-style goroutines: `g.Go(func(){ use(tx) })` is a Call, not an `*ssa.Go`.
+- Indirect escape through struct fields, slices, or maps (no taint across Stores).
+- Cross-package dataflow (analyzers run per package).
+- `pgconn.PgConn` and `pgxpool.Pool` (the pool is safe for concurrent use).
+- Any severity upgrade before corpus false-positive measurement.
+
+## Decisions
+
+### D1. Detection anchor: `*ssa.Go` instructions only
+
+Enumerate `fn.AnonFuncs` recursively and every `*ssa.Go` instruction. Never anchor
+on `*ssa.Defer` (deferred closures run on the parent goroutine — false-positive row
+7 is excluded by construction). Three escape paths, typed with `analysis.IsPgxConn`
+/ `IsPgxPoolConn` / `IsPgxTx`:
+
+- (a) `MakeClosure.Bindings[i]` whose `Fn.FreeVars[i]` is used inside the goroutine
+  body (the value is a free variable captured by the function literal);
+- (b) `Go.Call.Common().Args` (argument of the call, e.g. `go worker(conn)`);
+- (c) the receiver of the called method, e.g. `go conn.Ping(ctx)`:
+  `Go.Call.Common().Args[0]` for a static call (concrete `*pgx.Conn` or
+  `*pgxpool.Conn`) and `Go.Call.Common().Value` when `Common().IsInvoke()` is
+  true (interface `pgx.Tx`).
+
+  Method values are not a `go` operand (see D3): `go conn.Ping` does not
+  compile, and `f := conn.Ping; go f()` passes the connection through a
+  func-typed variable.
+
+### D2. Parent-use refinement
+
+Report only when the tracked slot has a use in the parent function that may
+run after the spawn. A use is any referrer of the `Alloc`: a load
+(`*ssa.UnOp`), a store (`*ssa.Store`, including re-assignment), or the
+`*ssa.MakeClosure` that binds the slot (it is re-executed on every loop
+iteration, so each iteration hands the same slot to a new goroutine).
+
+"May run after the spawn" is CFG reachability from the `go` instruction, not
+dominance or linear block order:
+
+- a use in the `go` block at an instruction index greater than the `go`; or
+- a use in a block reachable from the `go` block's successors, unless that
+  block is the block of the `Alloc` itself: reaching it from the `go` means
+  going around a loop and re-executing the `Alloc`, so the use refers to the
+  next instance of the variable, not to the captured one.
+
+Dominance and block order miss the loop forms: in
+`for ... { go use(conn, item) }` the parent's load sits before the `go` in the
+same block and only the back edge makes it later. The `Alloc` exclusion keeps
+`for ... { c := acquire(); go func() { c.Exec(ctx) }() }` (one connection per
+goroutine) silent, while a closure capturing a slot declared outside the loop
+is reported through its `MakeClosure`. With two spawns sharing one value the
+report lands on the first `go` statement (the second spawn's `MakeClosure` or
+load is a later use of the slot).
+
+The tracking root is the `Alloc`: a binding is the slot itself, an argument or
+a static-call receiver is a load of it (`UnOp.X`), and an invoke receiver is a
+load too.
+
+### D3. Out of scope in v1
+
+- errgroup `g.Go`: a Call, not a `*ssa.Go`; v2 candidate via the loopclosure
+  `goInvoke` precedent.
+- Method values (`f := conn.Ping; go f()`): the connection reaches the
+  goroutine through a func-typed variable (a `Store`), i.e. indirect escape;
+  missed in v1, v2 candidate (one hop: a func-typed slot whose only stores are
+  `MakeClosure`s with a pgx-typed binding).
+- `ssa.Send` channel handoff — decision: v1 never reports a Send by itself. A Send
+  participates only insofar as the same value also reaches a `*ssa.Go` (then the
+  normal parent-use check applies). Rationale: a Send whose value the parent stops
+  using is a legitimate sequential handoff.
+- Indirect escape through struct fields/slices and cross-package spawns (missed,
+  documented limitation).
+
+### D4. Severity Info, off-by-default
+
+All five existing off-by-default rules are Info; a speculative heuristic joins that
+set (`OffByDefault: true`, `Phase: P2`). Revisit severity only after corpus
+false-positive measurement (`scripts/fetch-corpus.sh`, `scripts/measure-fp.sh`).
+
+### D5. Infrastructure
+
+Hoist the tx-interval primitives (`dominates`, `dominatedByAny`, `blockOf`,
+`sameValue`) from `internal/rules/txpoolbypass` into `internal/rules/rulesutil` —
+`acquirerelease` already duplicates them and this rule needs block-order reasoning.
+The rule lives in `internal/rules/connconcurrency`, requires `ssainfra.Analyzer`,
+and no-ops when `ssainfra.Pkg(pass) == nil`.
+
+Cross-change dependency: the active change `extend-lint-rule-catalog` also
+edits `internal/rules/txpoolbypass/txpoolbypass.go` (Begin detection) and adds
+helpers to `internal/rules/rulesutil` (uncommitted work in the tree at the time
+of writing). Task 2.1 is applied on top of that version of the file; archive
+this change after `extend-lint-rule-catalog`.
+
+### D6. Decision gate
+
+Before implementation, the research tasks in tasks.md (§1) must confirm:
+
+- (a) the parent-use refinement is implementable with `Referrers()` on SSA values
+  of interface type `pgx.Tx` (interface values may arrive via `MakeInterface` /
+  `ChangeInterface` — `sameValue` unwrapping); Status (2026-12-02): the fixture
+  dump confirms the slot representation for interface-typed `pgx.Tx`; what
+  remains for task 1.1 is the reachability walk with the `Alloc` exclusion (D2).
+- (b) an estimated false-positive rate on the corpus, documented.
+
+Measurement tooling: `scripts/measure-fp.sh` runs the standalone driver with no
+flags on the three corpus repositories (`riverqueue/river`, `pressly/goose`,
+`jackc/pgx`) and only counts raw reports per rule; false positives are labelled
+by hand in `docs/corpus-calibration.md`. An off-by-default rule is therefore
+never exercised by the script as it is: task 1.2 first teaches the script to
+pass extra driver flags (`-pgx-conn-concurrency=true`), and every report of the
+prototype is labelled manually.
+
+If (b) is unacceptable even for an off-by-default rule, the change is abandoned and
+the spec delta is dropped.
+
+### D7. Synchronization recognition (v2)
+
+A parent-side use that is only reachable after a synchronization point is a
+false positive (`go f(conn); wg.Wait(); conn.Exec(ctx)` is correct), but
+synchronization is more than `wg.Wait()`: a done-channel receive is equally
+common. v1 documents the false positive (inventory row 12); v2 suppresses it.
+The SSA anchors:
+
+- `<-ch` is `*ssa.UnOp{Op: token.ARROW}`, `ch <- v` is `*ssa.Send`,
+  `close(ch)` is a `*ssa.Call` on the `close` builtin, `select` is
+  `*ssa.Select`; `.Wait()` is a call whose receiver is `*sync.WaitGroup` or
+  `*errgroup.Group` (to confirm on the fixture during implementation).
+
+Suppression is two-sided. A receive `<-done` suppresses only when both hold:
+
+- the receive in the parent is unconditional (a plain `UnOp`, not a
+  `*ssa.Select` arm) and lies on every CFG path from the `go` to the use;
+- in the goroutine body, no use of the tracked slot is reachable after the
+  `close(done)` / `done <- ...` that feeds the receive — the same "after"
+  criterion of D2 applied inside the closure. A ready-signal goroutine
+  (`ready <- struct{}{}` first, uses of `conn` afterwards) does not suppress.
+
+Traps and scope:
+
+- the channel must be tied to the spawned goroutine by slot identity (a shared
+  `Alloc` through a `FreeVar`); a channel passed as an argument
+  (`go worker(conn, done)`) is not suppressed in v2 (documented);
+- a parent-side send (`ch <- struct{}{}`) is a start signal, not a completion
+  signal: it never suppresses;
+- `time.Sleep` / `<-time.After` are weak waits: they never suppress;
+- `wg.Wait()` suppresses only when the goroutine body calls `.Done()` on the
+  same `WaitGroup` slot (deferred or not);
+- suppression covers parent-side uses only. Two spawns sharing one value stay
+  reported: the goroutines share the connection between themselves, and a
+  parent-side wait does not fix that.
+
+## False-positive inventory
+
+| # | Pattern | Verdict | Flagged by v1? | Handling |
+|---|---------|---------|----------------|----------|
+| 1 | Sequential channel handoff (parent sends conn to a worker and never touches it after) | FP under a naive "escapes" heuristic | No | `Referrers()` shows no parent-side use after the spawn (D2) |
+| 2 | `go func(){ ...; conn.Release() }()` sole-user goroutine | FP | No | Same parent-use refinement (D2) |
+| 3 | errgroup `g.Go(func(){ use(tx) })` | Out of scope (a Call, not an `*ssa.Go`) | No (missed) | Documented; v2 candidate via the loopclosure `goInvoke` precedent |
+| 4 | Parent uses the value only before the `go` statement | FP under naive capture matching | No | Dominance/block-order of referrers vs the Go instruction position (D2) |
+| 5 | `for ... { go use(conn, item) }` | True positive (core bug) | Yes | Reported: the load is reachable from the `go` through the back edge (D2) |
+| 6 | Goroutine calls a Tx method while the parent is mid-transaction | True positive | Yes | Reported |
+| 7 | `defer func(){ tx.Rollback(ctx) }()` | Must not flag | No | Excluded: the anchor is `*ssa.Go` only (D1) |
+| 8 | `go conn.Close(ctx)` / `go conn.Ping(ctx)` (method call or method value) | True positive | Yes | Receiver arrives via `Go.Call.Common()`, not a closure binding — both paths handled (D1 b/c) |
+| 9 | Conn stored in a struct/slice read by the goroutine | Missed (no taint across Stores) | No (missed) | Documented limitation (D3) |
+| 10 | Helper that spawns the goroutine | Reported inside the helper (same-package bodies only) | Yes, in-helper | Acceptable; documented (analyzers run per package) |
+| 11 | `for ... { c := acquire(); go func() { c.Exec(ctx) }() }` (a slot declared inside the loop, one connection per goroutine) | Legitimate | No | The `Alloc` is in the loop block; reaching it from the `go` re-executes it, so the use belongs to the next instance (D2) |
+| 12 | Parent uses the value only after a synchronization point (`go f(conn); wg.Wait(); conn.Exec(ctx)`) | FP: no race | Yes | Documented; v2 suppression per D7 (WaitGroup `Wait`, done-channel receive) |
+| 13 | Same `go` site re-executed in a loop with a handshake (`go f(conn); <-done`) | FP: sequential by synchronization | Yes | Documented: synchronization is not recognized in v1 |
+| 14 | `defer conn.Close(ctx)` written before the `go` | True positive (close at return races with the goroutine) | No (missed) | Documented: the `*ssa.Defer` precedes the `go`; its load is not a later use |
+| 15 | `f := conn.Ping; go f()` (method value) | True positive | No (missed) | Indirect escape through a func-typed variable (D3) |
+| 16 | Two `go` statements sharing one value, parent silent afterwards | True positive | Yes, at the first `go` | The second spawn's `MakeClosure`/load is a later use of the slot (D2) |
