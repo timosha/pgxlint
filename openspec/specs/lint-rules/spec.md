@@ -9,40 +9,27 @@ existing linters (sqlclosecheck, rowserrcheck, txbypass, errcheck).
 ## Requirements
 
 ### Requirement: pgx-missing-rollback rule
-The analyzer SHALL report (High) only when there is no `defer tx.Rollback(ctx)`
-and no `Rollback` reachable on any path after `tx, err := <pool>.Begin(ctx)`.
-A `Rollback` present only in a branch without `defer` is the
-`pgx-rollback-no-defer` domain and SHALL NOT be flagged by this rule. The rule
-SHALL NOT flag a transaction returned from a factory function or transactions
-opened via `pgx.BeginFunc`/`pgx.BeginTxFunc`.
+The analyzer SHALL report (High) when, after
+`tx, err := <pool>.Begin(ctx)`, the transaction is never rolled back on any
+path: no `defer tx.Rollback(ctx)` and no reachable `Rollback` call, or
+`Rollback` called only inside a branch without `defer` — the connection
+leaks on panic. Factory-returned transactions and
+`pgx.BeginFunc`/`pgx.BeginTxFunc` are not flagged.
 
 Phase: P1 (heuristic) → P2 (exact reachability).
+Mitigation: disable via configuration.
 
 #### Scenario: No defer Rollback
 - **WHEN** a function contains `tx, err := pool.Begin(ctx)` with no `defer tx.Rollback(ctx)` afterwards and the tx is not returned from the function
 - **THEN** the analyzer reports a `pgx-missing-rollback` diagnostic
 
-#### Scenario: Rollback in a branch without defer is not flagged
-- **WHEN** `tx.Rollback(ctx)` is called inside an error branch without `defer` and on no other path
-- **THEN** `pgx-missing-rollback` does not report; `pgx-rollback-no-defer` reports
+#### Scenario: Rollback only in a branch without defer
+- **WHEN** `tx.Rollback(ctx)` is called only inside an error branch without `defer` and on no other path
+- **THEN** the analyzer reports a `pgx-missing-rollback` diagnostic (the connection leaks on panic)
 
 #### Scenario: Tx factory is not flagged
 - **WHEN** the transaction value is returned from the function or the transaction is opened via `pgx.BeginFunc`/`pgx.BeginTxFunc`
 - **THEN** no `pgx-missing-rollback` diagnostic is reported
-
-### Requirement: pgx-rollback-no-defer rule
-The analyzer SHALL report (Info) when `tx.Rollback(ctx)` is called only in an
-`if err != nil` branch without `defer` — the connection leaks on panic.
-
-Phase: P1.
-
-#### Scenario: Rollback in a branch without defer
-- **WHEN** `tx.Rollback(ctx)` is called only inside `if err != nil` without `defer`
-- **THEN** the analyzer reports a `pgx-rollback-no-defer` diagnostic
-
-#### Scenario: BeginFunc is not flagged
-- **WHEN** the transaction is opened via `pgx.BeginFunc`/`pgx.BeginTxFunc`
-- **THEN** no diagnostic is reported
 
 ### Requirement: pgx-begin-err-unchecked rule
 The analyzer SHALL report (High) when a `pgx.Tx` value is used before the err
@@ -81,11 +68,13 @@ Documentation: https://pkg.go.dev/github.com/jackc/pgx/v5#Tx
 - **THEN** no `pgx-tx-use-after-close` diagnostic is reported
 
 ### Requirement: pgx-tx-pool-bypass rule
-The analyzer SHALL report (High) when, inside the interval of an open transaction
-(from `Begin` to `Commit`/`Rollback`/end of function), `Query`/`QueryRow`/`Exec`/
-`SendBatch`/`CopyFrom` is called on the same pool object — a self-deadlock risk,
-pgx #2499. It SHALL NOT flag pool calls before `Begin` or a bypass through a pool
-passed to a helper (the txbypass domain).
+The analyzer SHALL report (High) when, inside the interval of an open
+transaction (from `Begin` to `Commit`/`Rollback`/end of function),
+`Query`/`QueryRow`/`Exec`/`SendBatch`/`CopyFrom` is called on the same pool
+object, or a new transaction is started on the same pool — a self-deadlock
+risk, pgx #2499. It SHALL NOT flag pool calls before `Begin`, a bypass
+through a helper (txbypass domain), or `tx.Begin` on the open transaction
+(savepoint pseudo-nesting).
 
 Phase: P2.
 
@@ -93,13 +82,26 @@ Phase: P2.
 - **WHEN** between `Begin` and `Commit`/`Rollback` of the same function `Query`/`QueryRow`/`Exec` is called on the original pool value
 - **THEN** the analyzer reports a `pgx-tx-pool-bypass` diagnostic mentioning pgx #2499
 
+#### Scenario: pool.Begin inside a transaction
+- **WHEN** `pool.Begin(ctx)` or `pool.BeginTx(ctx, opts)` is called on the same pool value between `Begin` and `Commit`/`Rollback`
+- **THEN** the analyzer reports a `pgx-tx-pool-bypass` diagnostic
+
+#### Scenario: pgx.BeginFunc on the same pool inside a transaction
+- **WHEN** `pgx.BeginFunc(ctx, pool, fn)` is called with the same pool value inside the interval of an open transaction
+- **THEN** the analyzer reports a `pgx-tx-pool-bypass` diagnostic
+
+#### Scenario: tx.Begin (savepoint) is not flagged
+- **WHEN** `tx.Begin(ctx)` is called on the open transaction itself (a pseudo-nested transaction with a savepoint)
+- **THEN** no `pgx-tx-pool-bypass` diagnostic is reported
+
 ### Requirement: pgx-external-call-in-tx rule
-The analyzer SHALL report (Info) when, inside the interval of an open transaction, a
-method of an HTTP client (`net/http`), a Redis client, or a gRPC client is called
-(the package list is configurable) — the connection is held for the entire duration
-of the external call.
+The analyzer SHALL report (Medium) when, inside the interval of an open
+transaction, a method of an HTTP client (`net/http`), a Redis client, or a
+gRPC client is called (the package list is configurable) — the connection is
+held for the entire duration of the external call.
 
 Phase: P2.
+Mitigation: the `external-call-packages` marker list; disable via configuration.
 
 #### Scenario: External call inside a transaction
 - **WHEN** a method of a `net/http` client, a Redis client, or a gRPC client is called inside the interval of an open transaction
@@ -211,6 +213,73 @@ Phase: P1 (heuristic) → P2 (wrapper suppression).
 - **WHEN** `Scan` is inside a function that returns error and err is propagated to return
 - **THEN** no diagnostic is reported
 
+### Requirement: pgx-rows-err-missing rule
+The analyzer SHALL report (High) when a `pgx.Rows` value (from `Conn`/`Pool`/
+`Tx` `Query` or `BatchResults.Query()`) is iterated with a manual `Next()`
+loop and `Err()` is never called on it afterwards in the same function.
+`return rows.Err()` and the pgx collector helpers count as a check.
+
+Phase: P1.
+False positives: Err() checked in a helper that receives the rows value.
+Mitigation: disable via configuration.
+Documentation: https://pkg.go.dev/github.com/jackc/pgx/v5#Rows.Err
+
+#### Scenario: Manual loop without rows.Err
+- **WHEN** `rows` from `pool.Query(ctx, sql)` is iterated with `for rows.Next() { ... }` and `rows.Err()` is not called after the loop
+- **THEN** the analyzer reports a `pgx-rows-err-missing` diagnostic at the loop
+
+#### Scenario: rows.Err is called
+- **WHEN** `rows.Err()` is called after the loop (directly, in an `if`, or as `return rows.Err()`)
+- **THEN** no `pgx-rows-err-missing` diagnostic is reported
+
+#### Scenario: Collector helpers are not flagged
+- **WHEN** the rows are passed to `pgx.CollectRows`, `pgx.CollectOneRow`, `pgx.CollectExactlyOneRow`, `pgx.ForEachRow`, or `pgx.AppendRows`
+- **THEN** no `pgx-rows-err-missing` diagnostic is reported
+
+#### Scenario: Rows from BatchResults
+- **WHEN** rows returned by `BatchResults.Query()` are iterated with a manual `Next()` loop and `Err()` is not called
+- **THEN** the analyzer reports a `pgx-rows-err-missing` diagnostic
+
+### Requirement: pgx-rows-close-missing rule
+The analyzer SHALL report (High) when a `pgx.Rows` value is never closed by
+its owner, neither via `Close()` nor `defer Close()`. The owner is the
+function that obtained the rows or received them as a `pgx.Rows` parameter;
+a collector helper counts as closed, and a value whose close duty leaves the
+function is not reported.
+
+Phase: P1.
+False positives: an exhausting loop.
+Mitigation: defer rows.Close(), or disable.
+Documentation: https://pkg.go.dev/github.com/jackc/pgx/v5#Rows.Close
+
+#### Scenario: Rows never closed
+- **WHEN** `rows, err := pool.Query(ctx, sql)` succeeds, the loop exits early with `return`, and `rows.Close()` is never called in the function
+- **THEN** the analyzer reports a `pgx-rows-close-missing` diagnostic at the `Query` call
+
+#### Scenario: Deferred Close
+- **WHEN** `defer rows.Close()` follows the `Query` call
+- **THEN** no `pgx-rows-close-missing` diagnostic is reported
+
+#### Scenario: Rows returned to the caller
+- **WHEN** a wrapper function returns the `pgx.Rows` value to its caller (directly, inside a composite literal, or via a wrapping call)
+- **THEN** no `pgx-rows-close-missing` diagnostic is reported
+
+#### Scenario: Collector helpers are not flagged
+- **WHEN** the rows are passed to `pgx.CollectRows`, `pgx.CollectOneRow`, `pgx.CollectExactlyOneRow`, `pgx.ForEachRow`, or `pgx.AppendRows`
+- **THEN** no `pgx-rows-close-missing` diagnostic is reported
+
+#### Scenario: Rows from BatchResults
+- **WHEN** rows returned by `BatchResults.Query()` are never closed
+- **THEN** the analyzer reports a `pgx-rows-close-missing` diagnostic (sqlclosecheck does not cover `BatchResults`, golangci-lint #4618)
+
+#### Scenario: Rows passed to a helper call is not flagged
+- **WHEN** the rows are passed as an argument to a non-collector helper call that closes them (`drain(rows)`, where the helper defers `rows.Close()`)
+- **THEN** no `pgx-rows-close-missing` diagnostic is reported at the call site
+
+#### Scenario: Rows parameter never closed is flagged
+- **WHEN** a function receives a `pgx.Rows` parameter, reads it (`rows.Next`/`rows.Scan`), and never closes it — no `Close`, no collector, no re-escape
+- **THEN** the analyzer reports a `pgx-rows-close-missing` diagnostic at the function
+
 ### Requirement: pgx-sql-errnorows rule
 The analyzer SHALL report (High) when a native pgx call
 (`QueryRow`/`CollectRows`/`CollectExactlyOneRow`) is compared against
@@ -275,6 +344,38 @@ Phase: P1 → P3.
 - **WHEN** the SQL uses `@name` placeholders (`pgx.NamedArgs`) and the P1 phase is active
 - **THEN** no diagnostic is reported (the SQL is silently skipped at P1)
 
+### Requirement: pgx-namedargs-mix rule
+The analyzer SHALL report (Medium) when the SQL argument of a pgx query
+method call (`Conn`/`Pool`/`Tx`), resolvable as a string constant, contains
+both positional `$n` and named `@name` placeholders outside string literals,
+quoted identifiers, dollar-quoted sections, and comments. Non-constant SQL
+is skipped.
+
+Phase: P1.
+False positives: none known; non-constant SQL is skipped.
+Mitigation: disable via configuration.
+Documentation: https://pkg.go.dev/github.com/jackc/pgx/v5#NamedArgs
+
+#### Scenario: Positional and named placeholders in one query
+- **WHEN** `pool.Query(ctx, "select * from t where a = $1 and b = @b", pgx.NamedArgs{"b": 2}, 1)` is called
+- **THEN** the analyzer reports a `pgx-namedargs-mix` diagnostic
+
+#### Scenario: Only positional placeholders
+- **WHEN** the SQL contains only `$n` placeholders
+- **THEN** no `pgx-namedargs-mix` diagnostic is reported
+
+#### Scenario: Only named placeholders
+- **WHEN** the SQL contains only `@name` placeholders used with `pgx.NamedArgs`
+- **THEN** no `pgx-namedargs-mix` diagnostic is reported
+
+#### Scenario: At-sign inside a string literal
+- **WHEN** the SQL contains `'user@example.com'` and a `$1` placeholder
+- **THEN** no `pgx-namedargs-mix` diagnostic is reported
+
+#### Scenario: Non-constant SQL
+- **WHEN** the SQL argument is not a compile-time string constant
+- **THEN** no `pgx-namedargs-mix` diagnostic is reported
+
 ### Requirement: pgx-select-scan-count rule
 The analyzer SHALL report (High) when the number of SELECT columns differs from
 the number of `Scan()` arguments. For `SELECT *` the rule is active only at phase
@@ -305,22 +406,22 @@ Phase: P1.
 - **THEN** the analyzer reports a `pgx-rowto-missing` diagnostic
 
 ### Requirement: pgx-pool-config rule
-The analyzer SHALL report (Low) when the pool configuration is created without an
-explicit `MaxConns` or without `MaxConnLifetimeJitter` (the default
-`MaxConns = max(4, runtime.NumCPU())` does not fit services; jitter prevents a
-thundering herd).
+The analyzer SHALL report (Low, off-by-default) when the pool configuration
+is created without an explicit `MaxConns` or without
+`MaxConnLifetimeJitter` (the default `MaxConns = max(4, runtime.NumCPU())`
+does not fit services; jitter prevents a thundering herd).
 
 Phase: P1.
-False positives: CLI tools and small apps where defaults are acceptable.
-Mitigation: Low severity; disable via configuration.
+False positives: indirect pool configuration (corpus-measured).
+Mitigation: off-by-default; enable explicitly via configuration.
 Documentation: https://pkg.go.dev/github.com/jackc/pgx/v5/pgxpool#Config.MaxConns
 
 #### Scenario: Pool without explicit MaxConns
-- **WHEN** the pool configuration is created without setting `MaxConns`
+- **WHEN** the pool configuration is created without setting `MaxConns` and the rule is enabled
 - **THEN** the analyzer reports a `pgx-pool-config` diagnostic
 
 #### Scenario: Pool without MaxConnLifetimeJitter
-- **WHEN** the pool configuration sets `MaxConns` but not `MaxConnLifetimeJitter`
+- **WHEN** the pool configuration sets `MaxConns` but not `MaxConnLifetimeJitter` and the rule is enabled
 - **THEN** the analyzer reports a `pgx-pool-config` diagnostic
 
 #### Scenario: Fully configured pool is not flagged
@@ -389,23 +490,27 @@ Documentation: https://pkg.go.dev/github.com/jackc/pgx/v5#ErrNoRows
 - **THEN** no `pgx-error-is-check` diagnostic is reported
 
 ### Requirement: pgx-pgerror-code rule
-The analyzer SHALL report (Medium) when handling of `40P01` (deadlock) or
-`40001` (serialization) lacks a retry, or when the retry loop omits the
-`errors.As` match to `*pgconn.PgError` and the code check before the next
-attempt. A compliant `errors.As` + code-check retry SHALL NOT be flagged.
-`pgconn.SafeToRetry` covers network-level errors only and is unrelated to
-`*pgconn.PgError`. A same-package retry suppresses; cross-package is a known
-limitation.
+The analyzer SHALL report (Info, off-by-default) when handling of `40P01`
+(deadlock) or `40001` (serialization) lacks a retry, or when the retry loop
+omits the `errors.As` match to `*pgconn.PgError` and the code check before
+the next attempt. A compliant `errors.As` + code-check retry SHALL NOT be
+flagged; `pgconn.SafeToRetry` covers network-level errors only and is
+unrelated to `*pgconn.PgError`.
 
 Phase: P2.
+Mitigation: enable explicitly via configuration.
 
 #### Scenario: Deadlock without retry
-- **WHEN** the code handles SQLSTATE 40P01 without retry logic
+- **WHEN** the code handles SQLSTATE 40P01 without retry logic and the rule is enabled
 - **THEN** the analyzer reports a `pgx-pgerror-code` diagnostic
 
 #### Scenario: Compliant PgError retry is not flagged
 - **WHEN** the retry loop matches the error via `errors.As` to `*pgconn.PgError` and checks the code before the next attempt
 - **THEN** no `pgx-pgerror-code` diagnostic is reported
+
+#### Scenario: Same-package retry suppresses
+- **WHEN** a transaction retry exists in the same package
+- **THEN** no `pgx-pgerror-code` diagnostic is reported (a cross-package retry is a known limitation)
 
 ### Requirement: pgx-stdlib-import rule
 The analyzer SHALL report (High) when a package calls `sql.Open("pgx"/"pgx/v5",
@@ -500,29 +605,53 @@ the corpus.
 - **WHEN** the `pgx-begin-func-hint` rule is disabled in the configuration
 - **THEN** no diagnostic of that rule is reported anywhere
 
+### Requirement: Rule examples documentation
+Every rule in the registry SHALL carry a complete example record consisting of
+four non-empty parts: a vulnerable code snippet, the diagnostic text the rule
+reports on that snippet, a fixed code snippet, and false-positive notes. The
+generated rule documentation SHALL render, for every rule, one example section
+containing all four parts, and SHALL fail validation or the docs test when the
+examples are missing or the rendered file is out of date with the registry.
+
+#### Scenario: A rule without an example fails validation
+- **WHEN** the rule catalog is validated and a rule has an empty or incomplete example record
+- **THEN** the validation fails naming that rule
+
+#### Scenario: Example sections are rendered
+- **WHEN** the rule documentation is generated from the registry
+- **THEN** every rule has an example section with the vulnerable snippet, the diagnostic text, the fixed snippet, and the false-positive notes
+
+#### Scenario: Docs stay in sync with the registry
+- **WHEN** the rule catalog changes and the generated documentation file is not regenerated
+- **THEN** the documentation test fails and names the regeneration command
+
 ### Requirement: Off-by-default policy
-Rules with high false-positive risk or speculative heuristics (`pgx-rowto-missing`,
-`pgx-pool-stat-metrics`, `pgx-tracer-missing`, `pgx-batch-atomicity`,
-`pgx-copyfrom-limits`) SHALL be disabled by default and enabled explicitly via the
-configuration.
+Rules with high false-positive risk or speculative heuristics
+(`pgx-rowto-missing`, `pgx-pool-stat-metrics`, `pgx-tracer-missing`,
+`pgx-batch-atomicity`, `pgx-copyfrom-limits`) and rules whose default-set
+membership was revoked after the corpus measurement (`pgx-pool-config`,
+`pgx-pgerror-code`) SHALL be disabled by default and enabled explicitly via
+the configuration.
 
 #### Scenario: A speculative rule is disabled
 - **WHEN** the user runs pgxlint with the default configuration
 - **THEN** no `pgx-batch-atomicity` diagnostic is reported
+
+#### Scenario: A corpus-revoked rule is disabled
+- **WHEN** the user runs pgxlint with the default configuration
+- **THEN** no `pgx-pool-config` and no `pgx-pgerror-code` diagnostic is reported
 
 #### Scenario: Explicit enablement
 - **WHEN** the user enables `pgx-rowto-missing` in the configuration
 - **THEN** the rule starts reporting diagnostics
 
 ### Requirement: Boundaries of responsibility
-The analyzer SHALL NOT duplicate existing linters: it SHALL NOT report unclosed
-`pgx.Rows` (sqlclosecheck domain), an unchecked `rows.Err()` (rowserrcheck
-domain), `QueryRow(...).Scan(...)` used as a statement without assignment (errcheck
-domain), or a transaction bypass through an external handle (txbypass domain).
-
-#### Scenario: Unclosed Rows
-- **WHEN** `rows` from `Query` is not closed but there are no other violations
-- **THEN** pgxlint reports no diagnostic (sqlclosecheck covers this)
+The analyzer SHALL NOT duplicate existing linters: it SHALL NOT report
+`QueryRow(...).Scan(...)` used as a statement without assignment (errcheck
+domain) or a transaction bypass through an external handle (txbypass domain).
+Unchecked `rows.Err()` and unclosed `pgx.Rows` are pgxlint's domain:
+rowserrcheck handles only `database/sql` rows and sqlclosecheck does not
+cover `BatchResults.Query()` rows (golangci-lint #4618).
 
 #### Scenario: Statement-Scan is not duplicated
 - **WHEN** `pool.QueryRow(ctx, sql).Scan(&a)` is used as a statement without assignment
@@ -532,6 +661,14 @@ domain), or a transaction bypass through an external handle (txbypass domain).
 - **WHEN** a pool is passed to a helper function that opens a transaction
 - **THEN** pgxlint reports no `pgx-tx-pool-bypass` (txbypass covers this)
 
+#### Scenario: Unclosed Rows
+- **WHEN** `rows` from `Query` is not closed but there are no other violations
+- **THEN** the analyzer reports a `pgx-rows-close-missing` diagnostic (pgxlint covers this; sqlclosecheck does not cover `BatchResults`)
+
 #### Scenario: Unchecked rows.Err is not duplicated
 - **WHEN** `rows.Err()` is never called after iterating `rows`
-- **THEN** pgxlint reports no diagnostic (rowserrcheck covers this)
+- **THEN** the analyzer reports a `pgx-rows-err-missing` diagnostic (pgxlint covers this; rowserrcheck handles only `database/sql` rows)
+
+#### Scenario: sqlclosecheck duplication is documented
+- **WHEN** a project runs pgxlint with `pgx-rows-close-missing` enabled together with sqlclosecheck
+- **THEN** the documentation recommends disabling sqlclosecheck for pgx code to avoid duplicate reports

@@ -49,6 +49,6 @@
 
 ## 5. Validation
 
-- [ ] 5.1 `openspec validate "recalibrate-rule-catalog" --strict`,
+- [x] 5.1 `openspec validate "recalibrate-rule-catalog" --strict`,
       `openspec validate --specs`, `go build ./...`, `go test ./...`,
       `golangci-lint run ./...`

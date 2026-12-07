@@ -12,12 +12,12 @@ Regenerate with `UPDATE_DOCS=1 go test ./internal/registry/ -run TestDocsUpToDat
 | [pgx-conn-in-service](#pgx-conn-in-service) | Medium | on | a *pgx.Conn declared in a package outside the allowlist |
 | [pgx-error-is-check](#pgx-error-is-check) | Medium | on | pgx sentinels compared with == instead of errors.Is; PgError via type assertion instead of errors.As |
 | [pgx-sql-errnorows](#pgx-sql-errnorows) | High | on | a native pgx error is compared against sql.ErrNoRows, which never matches |
-| [pgx-exec-in-loop](#pgx-exec-in-loop) | Medium | on | Exec/Query inside a for loop over a collection without Batch/CopyFrom |
+| [pgx-exec-in-loop](#pgx-exec-in-loop) | Medium | on | Exec/Query/QueryRow inside a for loop on a loop-invariant pgx receiver without Batch/CopyFrom |
 | [pgx-pool-config](#pgx-pool-config) | Low | off | pool configuration without an explicit MaxConns or MaxConnLifetimeJitter |
 | [pgx-pool-stat-metrics](#pgx-pool-stat-metrics) | Info | off | a pgxpool.Pool is created in a package that never accesses Stat() |
 | [pgx-queryrow-scan-err](#pgx-queryrow-scan-err) | High | on | the err from QueryRow(...).Scan is overwritten before its first check |
 | [pgx-rows-err-missing](#pgx-rows-err-missing) | High | on | a manually iterated pgx.Rows value never has Err() checked after the loop |
-| [pgx-rows-close-missing](#pgx-rows-close-missing) | High | on | a pgx.Rows value is never closed in the function that obtained it |
+| [pgx-rows-close-missing](#pgx-rows-close-missing) | High | on | a pgx.Rows value obtained from a Query call or received as a parameter is never closed in its function |
 | [pgx-rowto-missing](#pgx-rowto-missing) | Info | off | a manual rows.Next/rows.Scan loop instead of pgx.CollectRows with a RowTo* collector |
 | [pgx-stdlib-import](#pgx-stdlib-import) | High | on | sql.Open("pgx"/"pgx/v5") without a blank import of pgx/v5/stdlib |
 | [pgx-tracer-missing](#pgx-tracer-missing) | Info | off | a connection or pool is created without ConnConfig.Tracer set in the package |
@@ -218,7 +218,7 @@ False positives:
 
 Medium · default on · [docs](https://pkg.go.dev/github.com/jackc/pgx/v5#Batch)
 
-Exec/Query inside a for loop over a collection without Batch/CopyFrom
+Exec/Query/QueryRow inside a for loop on a loop-invariant pgx receiver without Batch/CopyFrom
 
 Vulnerable code:
 
@@ -251,6 +251,7 @@ False positives:
 
 - not flagged when the loop body uses pgx.Batch or CopyFrom (Queue/SendBatch) for the bulk operation
 - not flagged when the loop is a retry loop: a time.Sleep or a backoff-library call (e.g. Backoff/Retry) between attempts exempts it
+- not flagged when the receiver depends on the loop iteration — manual cross-shard fan-out: a range-value receiver (shard.Query), a range-key index (r.shards[k].Query), or a body alias from a loop variable (shard := r.shards[i]); loop-invariant body aliases (shard := r.shards[shardID] with shardID declared before the loop) are still reported
 - migration packages are a measured false-positive class on the calibration corpus: deliberate row-by-row statements in migrations are reported
 
 ### pgx-pool-config
@@ -429,7 +430,7 @@ False positives:
 
 High · default on · [docs](https://pkg.go.dev/github.com/jackc/pgx/v5#Rows.Close)
 
-a pgx.Rows value is never closed in the function that obtained it
+a pgx.Rows value obtained from a Query call or received as a parameter is never closed in its function
 
 Vulnerable code:
 
@@ -476,7 +477,8 @@ False positives:
 
 - not flagged when rows.Close() is called in the function, via defer or explicitly
 - not flagged when rows is consumed by a pgx collector (pgx.CollectRows, pgx.CollectOneRow, pgx.CollectExactlyOneRow, pgx.ForEachRow, pgx.AppendRows)
-- not flagged when the close duty is transferred: rows is returned to the caller, stored into a composite value or struct field, or sent over a channel; a close in a same-package helper is a documented false positive — mitigate with defer rows.Close()
+- not flagged when the close duty is transferred: rows is returned to the caller, stored into a composite value or struct field, sent over a channel, or passed as an argument to a helper call — the callee owns closing it
+- a function that receives a pgx.Rows parameter and never closes it (no Close, collector, or re-escape) is reported
 
 ### pgx-rowto-missing
 

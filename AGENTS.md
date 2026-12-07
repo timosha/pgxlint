@@ -14,11 +14,14 @@ linter diagnostics MUST be in English. No Russian or any other language anywhere
   published at https://github.com/timosha/pgxlint (MIT). Releases: `v0.1.0`, `v0.2.0`
   (complete P1 + P2 catalog), `v0.2.1` (standalone driver honors the standard
   go/analysis flags: `-json`, `-c`, `-flags`), `v0.3.0` (rows lifecycle and
-  namedargs rules, tx-pool-bypass Begin extension), `v0.4.0` (per-rule examples
-  in docs/rules.md, pgx-acquire-release linking fix).
-- OpenSpec change `add-pgx-rule-catalog` is archived at
-  `openspec/changes/archive/2026-12-01-add-pgx-rule-catalog/`; its delta specs are synced
-  into the main specs `openspec/specs/{analyzer-core,lint-rules,pgbouncer-compat}/spec.md`,
+  namedargs rules, tx-pool-bypass Begin extension), `v0.5.0` (per-rule examples
+  in docs/rules.md, pgx-acquire-release linking fix, recalibration: severities
+  and the default set), `v0.5.1` (plugin skip-tests setting). There is no
+  `v0.4.0` tag.
+- OpenSpec changes `add-pgx-rule-catalog` (2026-12-01), `recalibrate-rule-catalog`
+  and `extend-lint-rule-catalog`, and `add-rule-examples` (2026-12-07) are archived
+  under `openspec/changes/archive/`; their delta specs are synced into the main specs
+  `openspec/specs/{analyzer-core,lint-rules,pgbouncer-compat}/spec.md`,
   which are now the source of truth for behavior.
 - OpenSpec change `recalibrate-rule-catalog` (2026-12): `pgx-rollback-no-defer` merged
   into `pgx-missing-rollback`; `pgx-external-call-in-tx` raised to Medium;
@@ -57,6 +60,12 @@ linter diagnostics MUST be in English. No Russian or any other language anywhere
   Info). Different criticality means a separate rule ID.
 - Every rule has: scenarios in `specs/lint-rules/spec.md`, positive and negative
   tests, documented false positives and mitigation, a documentation URL.
+- Changing a rule means changing its usage examples too: the `Example` block
+  (`Bad`/`Good`/`Diag`/`FalsePositives`) in the rule definition and the fixtures
+  must reflect the new behavior in the same change. `docs/rules.md` is generated
+  from them; the docs-up-to-date test checks freshness, not correctness — stale
+  examples mislead users even when tests pass. Re-run the corpus after any rule
+  behavior change.
 - Phases: P1 (pure AST) → P2 (SSA) → P3 (SQL-AST) → P4 (schema from migrations). A
   rule reports only when its phase is enabled via configuration flags. Later-phase
   infrastructure is never a hard dependency of earlier-phase rules.
