@@ -3,7 +3,7 @@
 ## Context
 
 Four gaps in the catalog (see proposal.md), each grounded in verified pgx v5
-sources (local checkout `/Users/davagin/dev/pgx`):
+sources (the local pgx v5 checkout):
 
 - `Next()` closes the rows when it returns `false` (pgx `rows.go:44-52`, and
   the `Close` call inside `nextDialectPg300OrGreater`/`next` at

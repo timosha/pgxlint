@@ -9,7 +9,7 @@ sources; no implementation exists yet — this change starts with a decision gat
 
 ### Research findings (verified against local sources)
 
-pgx v5 (local checkout `/Users/davagin/dev/pgx`):
+pgx v5 (the local pgx v5 checkout):
 
 - `pgx.Conn` doc comment, `conn.go:66-67`: "Conn is a PostgreSQL connection handle.
   It is not safe for concurrent usage. Use a connection pool to manage access to
