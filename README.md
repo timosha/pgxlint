@@ -23,6 +23,11 @@ Highlights:
 - `pgx-batch-close` / `pgx-acquire-release` — unclosed `BatchResults`
   and unreleased `pool.Acquire` connections (the sqlclosecheck gap,
   golangci-lint #4618).
+- `pgx-release-with-open-tx` — `Release()` on a pooled connection whose
+  transaction is still open: the pool destroys the connection instead
+  of returning it.
+- `pgx-pool-conn-close` — `Close()` on the underlying `*pgx.Conn` of a
+  pooled connection instead of `Release()`.
 - `pgx-rows-err-missing` / `pgx-rows-close-missing` — a `pgx.Rows` value
   that is never checked with `Err()` or never closed, including rows
   from `pgx.BatchResults.Query()` (golangci-lint #4618); supersedes
@@ -93,7 +98,9 @@ flags: `-json` (JSON output for tooling), `-c=N` (context lines), and
 
 Rules off by default: the speculative `pgx-rowto-missing`,
 `pgx-tracer-missing`, `pgx-pool-stat-metrics`, plus `pgx-pool-config`
-and `pgx-pgerror-code`, disabled after corpus calibration; a rule joins
+and `pgx-pgerror-code`, disabled after corpus calibration, and the
+heuristics `pgx-sql-concat`, `pgx-pool-close-missing`,
+`pgx-sendbatch-in-loop`, `pgx-waitfornotification-hold`; a rule joins
 the default set only after its false-positive rate is measured on a
 corpus of real open-source pgx v5 projects
 ([docs/corpus-calibration.md](docs/corpus-calibration.md)).
@@ -158,7 +165,9 @@ https://github.com/timosha/pgxlint) into this repository.
      rule before you have seen real findings.
    - Off-by-default rules: pgx-rowto-missing, pgx-tracer-missing,
      pgx-pool-stat-metrics (speculative), plus pgx-pool-config and
-     pgx-pgerror-code (disabled after corpus calibration). Enable them
+     pgx-pgerror-code (disabled after corpus calibration), and the
+     heuristics pgx-sql-concat, pgx-pool-close-missing,
+     pgx-sendbatch-in-loop, pgx-waitfornotification-hold. Enable them
      one at a time, review what they report, and keep only those that
      are useful for this codebase.
    - Standalone driver flags: -<rule-id>=true|false for any rule (for

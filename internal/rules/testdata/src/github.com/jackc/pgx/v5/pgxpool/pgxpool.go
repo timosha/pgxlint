@@ -54,6 +54,14 @@ type Stat struct{}
 type Conn struct{}
 
 func (c *Conn) Release() {}
+func (c *Conn) Conn() *pgx.Conn { return nil }
+func (c *Conn) Hijack() *pgx.Conn { return nil }
+func (c *Conn) WaitForNotification(ctx context.Context) (*pgx.Notification, error) {
+	return nil, nil
+}
+func (c *Conn) BeginTx(ctx context.Context, o pgx.TxOptions) (pgx.Tx, error) {
+	return nil, nil
+}
 func (c *Conn) Exec(ctx context.Context, sql string, args ...any) (pgx.CommandTag, error) {
 	return "", nil
 }

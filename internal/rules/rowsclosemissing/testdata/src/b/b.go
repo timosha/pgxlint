@@ -202,3 +202,31 @@ func sendRows(ctx context.Context, pool *pgxpool.Pool, ch chan<- pgx.Rows) error
 	ch <- rows
 	return nil
 }
+
+// Rows passed to a helper that closes them — the close duty transfers
+// with the argument — not flagged at the call site.
+func passToClosingHelper(ctx context.Context, pool *pgxpool.Pool) error {
+	rows, err := pool.Query(ctx, "select 16")
+	if err != nil {
+		return err
+	}
+	drain(rows)
+	return nil
+}
+
+// drain receives the rows and closes them: the parameter is the owner.
+func drain(rows pgx.Rows) {
+	defer rows.Close()
+	for rows.Next() {
+	}
+}
+
+// A pgx.Rows parameter consumed by a pgx collector — not flagged.
+func paramCollect(rows pgx.Rows) ([]int, error) {
+	return pgx.CollectRows(rows, pgx.RowTo[int])
+}
+
+// A pgx.Rows parameter returned to the caller re-escapes — not flagged.
+func paramReEscape(rows pgx.Rows) pgx.Rows {
+	return rows
+}

@@ -77,16 +77,14 @@ func connQueryNoClose(ctx context.Context, conn *pgx.Conn) error {
 	return rows.Err()
 }
 
-// Rows passed to a plain helper function — flagged: the escape analysis
-// covers returns, composite stores and channels, not helper calls
-// (documented false positive).
-func helperSinkNoClose(ctx context.Context, pool *pgxpool.Pool) error {
-	rows, err := pool.Query(ctx, "select 4") // want `\[pgx-rows-close-missing\]`
-	if err != nil {
-		return err
+// A pgx.Rows parameter that is never closed — flagged: the function
+// receiving rows owns closing it.
+func rowsParamNoClose(rows pgx.Rows) error { // want `\[pgx-rows-close-missing\]`
+	for rows.Next() {
+		var v int
+		if serr := rows.Scan(&v); serr != nil {
+			return serr
+		}
 	}
-	sink(rows)
-	return nil
+	return rows.Err()
 }
-
-func sink(rows pgx.Rows) {}

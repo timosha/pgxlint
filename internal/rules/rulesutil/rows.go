@@ -45,8 +45,8 @@ func RowsNextLoops(pass *goa.Pass, body *ast.BlockStmt) []*ast.ForStmt {
 
 // RowsFromCalls returns the pgx.Rows values bound in body from a call:
 // `rows, err := pool.Query(...)` assignments and var declarations whose
-// value is a call. Blank identifiers and non-identifier bindings
-// (parameters, fields) are not tracked.
+// value is a call. Blank identifiers and non-identifier bindings (fields)
+// are not tracked; function parameters are handled by RowsParams.
 func RowsFromCalls(pass *goa.Pass, body *ast.BlockStmt) []TrackedRows {
 	var rows []TrackedRows
 	ast.Inspect(body, func(n ast.Node) bool {
@@ -82,6 +82,32 @@ func RowsFromCalls(pass *goa.Pass, body *ast.BlockStmt) []TrackedRows {
 		}
 		return true
 	})
+	return rows
+}
+
+// RowsParams returns the pgx.Rows values received as parameters of the
+// function declaration: a function that accepts pgx.Rows owns closing it.
+// Unnamed and blank parameters are not tracked; closure parameters are
+// out of scope (only FuncDecls are analyzed).
+func RowsParams(pass *goa.Pass, fn *ast.FuncDecl) []TrackedRows {
+	var rows []TrackedRows
+	if fn.Type == nil || fn.Type.Params == nil {
+		return rows
+	}
+	for _, field := range fn.Type.Params.List {
+		if !analysis.IsPgxRows(pass.TypesInfo.TypeOf(field.Type)) {
+			continue
+		}
+		for _, name := range field.Names {
+			if name.Name == "_" {
+				continue
+			}
+			rows = append(rows, TrackedRows{
+				Recv: name,
+				Obj:  pass.TypesInfo.ObjectOf(name),
+			})
+		}
+	}
 	return rows
 }
 
@@ -238,7 +264,8 @@ func RowsPassedToCollector(pass *goa.Pass, body *ast.BlockStmt, recv ast.Expr) b
 // RowsEscapes reports whether the rows value leaves the function: it is
 // referenced in a return statement (the close duty passes to the caller),
 // stored into a composite literal, assigned to a field or index element,
-// or sent over a channel. A method call on the rows value (rows.Err(),
+// sent over a channel, or passed as an argument to a call (the callee
+// owns closing it). A method call on the rows value (rows.Err(),
 // rows.Scan(...)) is not a value use: only its arguments are.
 func RowsEscapes(pass *goa.Pass, body *ast.BlockStmt, recv ast.Expr) bool {
 	escapes := false
@@ -273,6 +300,18 @@ func RowsEscapes(pass *goa.Pass, body *ast.BlockStmt, recv ast.Expr) bool {
 			if referencesRowsValue(pass, node.Value, recv) {
 				escapes = true
 				return false
+			}
+		case *ast.CallExpr:
+			// Passing the rows as a call argument transfers the close
+			// duty to the callee — a plain statement call helper(rows)
+			// included. A method call on the rows value itself is a use,
+			// not a transfer: referencesRowsValue skips the receiver
+			// position.
+			for _, arg := range node.Args {
+				if referencesRowsValue(pass, arg, recv) {
+					escapes = true
+					return false
+				}
 			}
 		}
 		return true

@@ -13,7 +13,9 @@ Regenerate with `UPDATE_DOCS=1 go test ./internal/registry/ -run TestDocsUpToDat
 | [pgx-error-is-check](#pgx-error-is-check) | Medium | on | pgx sentinels compared with == instead of errors.Is; PgError via type assertion instead of errors.As |
 | [pgx-sql-errnorows](#pgx-sql-errnorows) | High | on | a native pgx error is compared against sql.ErrNoRows, which never matches |
 | [pgx-exec-in-loop](#pgx-exec-in-loop) | Medium | on | Exec/Query/QueryRow inside a for loop on a loop-invariant pgx receiver without Batch/CopyFrom |
+| [pgx-sendbatch-in-loop](#pgx-sendbatch-in-loop) | Info | off | SendBatch called inside a for loop |
 | [pgx-pool-config](#pgx-pool-config) | Low | off | pool configuration without an explicit MaxConns or MaxConnLifetimeJitter |
+| [pgx-pool-close-missing](#pgx-pool-close-missing) | Low | off | a pgxpool.Pool is created in a package that never calls Close() |
 | [pgx-pool-stat-metrics](#pgx-pool-stat-metrics) | Info | off | a pgxpool.Pool is created in a package that never accesses Stat() |
 | [pgx-queryrow-scan-err](#pgx-queryrow-scan-err) | High | on | the err from QueryRow(...).Scan is overwritten before its first check |
 | [pgx-rows-err-missing](#pgx-rows-err-missing) | High | on | a manually iterated pgx.Rows value never has Err() checked after the loop |
@@ -24,6 +26,7 @@ Regenerate with `UPDATE_DOCS=1 go test ./internal/registry/ -run TestDocsUpToDat
 | [pgx-v4-import](#pgx-v4-import) | Medium | on | a single package imports both pgx/v4 and pgx/v5 |
 | [pgx-namedargs-mix](#pgx-namedargs-mix) | Medium | on | constant SQL mixes positional $n and named @name placeholders (pgx.NamedArgs) |
 | [pgx-placeholder-count](#pgx-placeholder-count) | High | on | the number of $n placeholders differs from the number of call arguments |
+| [pgx-sql-concat](#pgx-sql-concat) | Medium | off | SQL argument built with fmt.Sprintf or string concatenation |
 | [pgx-missing-rollback](#pgx-missing-rollback) | High | on | no defer tx.Rollback: no Rollback at all, or Rollback only in a branch without defer |
 
 ### pgx-begin-func-hint
@@ -251,8 +254,55 @@ False positives:
 
 - not flagged when the loop body uses pgx.Batch or CopyFrom (Queue/SendBatch) for the bulk operation
 - not flagged when the loop is a retry loop: a time.Sleep or a backoff-library call (e.g. Backoff/Retry) between attempts exempts it
-- not flagged when the receiver depends on the loop iteration — manual cross-shard fan-out: a range-value receiver (shard.Query), a range-key index (r.shards[k].Query), or a body alias from a loop variable (shard := r.shards[i]); loop-invariant body aliases (shard := r.shards[shardID] with shardID declared before the loop) are still reported
+- the exemption is per loop body: an enclosing loop's Batch/retry exemption does not extend to a nested loop whose own body has neither
+- not flagged when the receiver depends on the loop iteration — manual cross-shard fan-out: a range-value receiver (shard.Query), a range-key index (r.shards[k].Query), a body alias from a loop variable (shard := r.shards[i]), or a container assigned inside the loop (pools[k] = ...); loop-invariant body aliases (shard := r.shards[shardID] with shardID declared before the loop) are still reported
+- loop dependence is name-based: a receiver produced by calling a closure that captures the loop variable is not recognized, and a name shadowed inside the loop is treated as the outer binding (known limitations)
 - migration packages are a measured false-positive class on the calibration corpus: deliberate row-by-row statements in migrations are reported
+
+### pgx-sendbatch-in-loop
+
+Info · default off · [docs](https://pkg.go.dev/github.com/jackc/pgx/v5#Conn.SendBatch)
+
+SendBatch called inside a for loop
+
+Vulnerable code:
+
+```go
+func upsertAll(ctx context.Context, pool *pgxpool.Pool, ids []int) error {
+    for _, id := range ids {
+        batch := &pgx.Batch{}
+        batch.Queue("UPDATE t SET x=1 WHERE id=$1", id)
+        br := pool.SendBatch(ctx, batch) // ← pgx-sendbatch-in-loop
+        if err := br.Close(); err != nil {
+            return err
+        }
+    }
+    return nil
+}
+```
+
+Diagnostic:
+
+`SendBatch inside a loop; queue all queries into one pgx.Batch and send once after the loop`
+
+Fixed code:
+
+```go
+func upsertAll(ctx context.Context, pool *pgxpool.Pool, ids []int) error {
+    batch := &pgx.Batch{}
+    for _, id := range ids {
+        batch.Queue("UPDATE t SET x=1 WHERE id=$1", id)
+    }
+    return pool.SendBatch(ctx, batch).Close()
+}
+```
+
+False positives:
+
+- not reported under the default configuration — the rule is off-by-default and must be enabled explicitly
+- not flagged when a single SendBatch runs once after the loop (queries are queued inside it)
+- not flagged when the receiver depends on the loop iteration (a per-shard batch)
+- batches of unbounded size or deliberate chunking are still reported (known false-positive class)
 
 ### pgx-pool-config
 
@@ -295,6 +345,46 @@ False positives:
 - not flagged when both MaxConns and MaxConnLifetimeJitter are assigned to the config in the same function before the pool is constructed
 - not flagged when no pgxpool.ParseConfig result or *pgxpool.Config value flows into a pgxpool.New / NewWithConfig call in the function
 - CLI tools and small apps where the pool defaults are acceptable are known false positives; mitigation: the rule is Low severity and can be disabled via configuration
+
+### pgx-pool-close-missing
+
+Low · default off · [docs](https://pkg.go.dev/github.com/jackc/pgx/v5/pgxpool#Pool.Close)
+
+a pgxpool.Pool is created in a package that never calls Close()
+
+Vulnerable code:
+
+```go
+func newPool(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
+    return pgxpool.New(ctx, dsn) // ← pgx-pool-close-missing
+}
+```
+
+Diagnostic:
+
+`pgxpool.Pool created but Close() is never called in the package; close the pool on shutdown`
+
+Fixed code:
+
+```go
+func newPool(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
+    pool, err := pgxpool.New(ctx, dsn)
+    if err != nil {
+        return nil, err
+    }
+    go func() {
+        <-ctx.Done()
+        pool.Close()
+    }()
+    return pool, nil
+}
+```
+
+False positives:
+
+- not reported under the default configuration — the rule is off-by-default and must be enabled explicitly
+- not flagged when any expression of the package calls pool.Close()
+- closing the pool in another package is not detected (per-package analysis)
 
 ### pgx-pool-stat-metrics
 
@@ -723,6 +813,42 @@ False positives:
 - not flagged when the SQL uses @name placeholders with pgx.NamedArgs or the call passes a QueryRewriter argument — pgx rewrites the SQL at execution time, so the count is not statically verifiable at P1
 - not flagged when repeated $n placeholders map to one argument (distinct placeholders are counted: `SELECT $1 + $1` with one argument)
 
+### pgx-sql-concat
+
+Medium · default off · [docs](https://pkg.go.dev/github.com/jackc/pgx/v5#Conn.Query)
+
+SQL argument built with fmt.Sprintf or string concatenation
+
+Vulnerable code:
+
+```go
+func userByName(ctx context.Context, pool *pgxpool.Pool, name string) error {
+    _, err := pool.Query(ctx, fmt.Sprintf("SELECT * FROM users WHERE name = '%s'", name)) // ← pgx-sql-concat
+    return err
+}
+```
+
+Diagnostic:
+
+`SQL built with fmt.Sprintf or string concatenation; use query parameters ($1, $2) instead of interpolation`
+
+Fixed code:
+
+```go
+func userByName(ctx context.Context, pool *pgxpool.Pool, name string) error {
+    _, err := pool.Query(ctx, "SELECT * FROM users WHERE name = $1", name)
+    return err
+}
+```
+
+False positives:
+
+- not reported under the default configuration — the rule is off-by-default and must be enabled explicitly
+- not flagged when the SQL argument is a compile-time constant
+- not flagged when the base string contains no SQL keyword (log messages and similar)
+- not flagged when the dynamic fragments are pgx.Identifier.Sanitize() results or variables assigned from them in the same function (the trust is flow-insensitive: a later unsanitized reassignment of the same identifier is not seen)
+- SQL built with strings.Builder, strings.Join, or query builders (Squirrel) is not detected (known limitation)
+
 ### pgx-missing-rollback
 
 High · default on · [docs](https://pkg.go.dev/github.com/jackc/pgx/v5#Tx.Rollback)
@@ -770,8 +896,11 @@ False positives:
 |---|---|---|---|
 | [pgx-pgerror-code](#pgx-pgerror-code) | Info | off | 40P01/40001 handling lacks a retry, or the retry loop omits errors.As and the code check |
 | [pgx-acquire-release](#pgx-acquire-release) | High | on | a connection from pool.Acquire is not released on some path |
+| [pgx-release-with-open-tx](#pgx-release-with-open-tx) | High | on | Release() called on a pooled connection while a transaction from the same connection is still open |
+| [pgx-pool-conn-close](#pgx-pool-conn-close) | Low | on | Close() on the underlying *pgx.Conn of a pooled connection |
 | [pgx-batch-close](#pgx-batch-close) | High | on | a pgx.BatchResults value from SendBatch is not closed on some path |
 | [pgx-external-call-in-tx](#pgx-external-call-in-tx) | Medium | on | an external client call (net/http, Redis, gRPC) inside an open transaction |
+| [pgx-waitfornotification-hold](#pgx-waitfornotification-hold) | Medium | off | WaitForNotification on a pooled connection holds it indefinitely |
 | [pgx-tx-pool-bypass](#pgx-tx-pool-bypass) | High | on | pool Query/QueryRow/Exec/SendBatch/CopyFrom/Begin on the same pool inside an open transaction (pgx #2499) |
 | [pgx-tx-use-after-close](#pgx-tx-use-after-close) | High | on | a pgx.Tx method is called after Commit/Rollback of the same transaction |
 
@@ -862,6 +991,109 @@ False positives:
 
 - not flagged when the connection is released on every path: `defer conn.Release()` declared after `Acquire`, or a straight-line `conn.Release()` before every return
 - not flagged when ownership escapes the function: the conn is returned to the caller, passed to a same-package helper that releases it, or stored into a wrapper struct field
+
+### pgx-release-with-open-tx
+
+High · default on · [docs](https://pkg.go.dev/github.com/jackc/pgx/v5/pgxpool#Conn.Release)
+
+Release() called on a pooled connection while a transaction from the same connection is still open
+
+Vulnerable code:
+
+```go
+func fetchAll(ctx context.Context, pool *pgxpool.Pool) error {
+    conn, err := pool.Acquire(ctx)
+    if err != nil {
+        return err
+    }
+    tx, err := conn.Begin(ctx)
+    if err != nil {
+        return err
+    }
+    defer tx.Rollback(ctx)
+    defer conn.Release() // ← pgx-release-with-open-tx
+    _, err = tx.Exec(ctx, "UPDATE t SET x=1")
+    return err
+}
+```
+
+Diagnostic:
+
+`Release() while a transaction from the same connection is still open; commit or roll back before releasing`
+
+Fixed code:
+
+```go
+func fetchAll(ctx context.Context, pool *pgxpool.Pool) error {
+    conn, err := pool.Acquire(ctx)
+    if err != nil {
+        return err
+    }
+    defer conn.Release()
+    tx, err := conn.Begin(ctx)
+    if err != nil {
+        return err
+    }
+    defer tx.Rollback(ctx)
+    _, err = tx.Exec(ctx, "UPDATE t SET x=1")
+    return err
+}
+```
+
+False positives:
+
+- not flagged when a deferred Rollback/Commit on the transaction is declared after the Release defer (it runs first on unwind, LIFO) or a direct Commit/Rollback runs before the release
+- path-insensitive: a textually earlier Commit/Rollback inside a branch that does not execute still suppresses the report, and a guard whose condition contains an `err != nil` subexpression shields the release even when the compound condition is false on some paths
+- not flagged when the Release sits in the error guard immediately after Begin/BeginTx — the begin failed and no transaction is open (measured on the corpus, pgx's own Pool.BeginTx)
+- not flagged after conn.Hijack() — the caller owns the connection
+- not flagged for transactions begun from a different connection or pool value
+- cross-function transaction flow is out of scope (per-package analysis)
+
+### pgx-pool-conn-close
+
+Low · default on · [docs](https://pkg.go.dev/github.com/jackc/pgx/v5/pgxpool#Conn.Release)
+
+Close() on the underlying *pgx.Conn of a pooled connection
+
+Vulnerable code:
+
+```go
+func drop(ctx context.Context, pool *pgxpool.Pool) error {
+    conn, err := pool.Acquire(ctx)
+    if err != nil {
+        return err
+    }
+    defer conn.Release()
+    conn.Conn().Close(ctx) // ← pgx-pool-conn-close
+    _, err = conn.Exec(ctx, "SELECT 1")
+    return err
+}
+```
+
+Diagnostic:
+
+`Close() on the underlying conn of a pooled connection destroys it; use conn.Release() instead`
+
+Fixed code:
+
+```go
+func drop(ctx context.Context, pool *pgxpool.Pool) error {
+    conn, err := pool.Acquire(ctx)
+    if err != nil {
+        return err
+    }
+    defer conn.Release()
+    _, err = conn.Exec(ctx, "SELECT 1")
+    return err
+}
+```
+
+False positives:
+
+- not flagged when the connection is returned with conn.Release() instead of closing the underlying conn
+- not flagged after conn.Hijack() — the caller owns the returned *pgx.Conn and may close it
+- not flagged for *pgx.Conn values obtained from pgx.Connect/pgx.ConnectConfig — they are not pooled
+- cross-function flows are out of scope (per-package analysis)
 
 ### pgx-batch-close
 
@@ -954,6 +1186,51 @@ False positives:
 - not flagged when the external call happens before `Begin` or after `Commit`/`Rollback` — outside the open-transaction interval
 - not flagged when the function has no open transaction
 - not flagged for client types outside the configured package list (net/http, Redis and gRPC clients by default; the list is configurable)
+
+### pgx-waitfornotification-hold
+
+Medium · default off · [docs](https://pkg.go.dev/github.com/jackc/pgx/v5#Conn.WaitForNotification)
+
+WaitForNotification on a pooled connection holds it indefinitely
+
+Vulnerable code:
+
+```go
+func subscribe(ctx context.Context, pool *pgxpool.Pool) error {
+    conn, err := pool.Acquire(ctx) // ← pgx-waitfornotification-hold
+    if err != nil {
+        return err
+    }
+    defer conn.Release()
+    _, err = conn.WaitForNotification(ctx)
+    return err
+}
+```
+
+Diagnostic:
+
+`WaitForNotification holds a pooled connection indefinitely; use a dedicated connection (pgx.Connect or Hijack)`
+
+Fixed code:
+
+```go
+func subscribe(ctx context.Context, dsn string) error {
+    conn, err := pgx.Connect(ctx, dsn)
+    if err != nil {
+        return err
+    }
+    defer conn.Close(ctx)
+    _, err = conn.WaitForNotification(ctx)
+    return err
+}
+```
+
+False positives:
+
+- not reported under the default configuration — the rule is off-by-default and must be enabled explicitly
+- not flagged for *pgx.Conn values from pgx.Connect/pgx.ConnectConfig — they are not pooled
+- not flagged after conn.Hijack() — the caller owns the connection
+- short-lived waits on a pooled connection are still reported (known false-positive class)
 
 ### pgx-tx-pool-bypass
 
@@ -1054,7 +1331,7 @@ False positives:
 
 ## Off-by-default policy
 
-Rules marked `off` in the tables above (`pgx-rowto-missing`, `pgx-pool-config`, `pgx-pgerror-code`, `pgx-pool-stat-metrics`, `pgx-tracer-missing`, and the deferred P3 rules `pgx-batch-atomicity`, `pgx-copyfrom-limits`) never fire under the default configuration; enable them explicitly in the settings.
+Rules marked `off` in the tables above (`pgx-rowto-missing`, `pgx-sql-concat`, `pgx-pool-close-missing`, `pgx-sendbatch-in-loop`, `pgx-pool-config`, `pgx-pgerror-code`, `pgx-pool-stat-metrics`, `pgx-tracer-missing`, and the deferred P3 rules `pgx-batch-atomicity`, `pgx-copyfrom-limits`) never fire under the default configuration; enable them explicitly in the settings.
 
 Severity mechanics: one rule = one stable ID = exactly one severity;
 diagnostics carry the `[rule-id] Severity:` prefix.

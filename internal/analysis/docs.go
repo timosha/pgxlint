@@ -22,7 +22,9 @@ var ruleOrder = []string{
 	"pgx-error-is-check",
 	"pgx-sql-errnorows",
 	"pgx-exec-in-loop",
+	"pgx-sendbatch-in-loop",
 	"pgx-pool-config",
+	"pgx-pool-close-missing",
 	"pgx-pool-stat-metrics",
 	"pgx-queryrow-scan-err",
 	"pgx-rows-err-missing",
@@ -33,12 +35,16 @@ var ruleOrder = []string{
 	"pgx-v4-import",
 	"pgx-namedargs-mix",
 	"pgx-placeholder-count",
+	"pgx-sql-concat",
 	"pgx-missing-rollback",
 	// P2
 	"pgx-pgerror-code",
 	"pgx-acquire-release",
+	"pgx-release-with-open-tx",
+	"pgx-pool-conn-close",
 	"pgx-batch-close",
 	"pgx-external-call-in-tx",
+	"pgx-waitfornotification-hold",
 	"pgx-tx-pool-bypass",
 	"pgx-tx-use-after-close",
 }
@@ -100,7 +106,8 @@ func RenderRulesMarkdown() string {
 	}
 
 	buf.WriteString("## Off-by-default policy\n\n")
-	buf.WriteString("Rules marked `off` in the tables above (`pgx-rowto-missing`, `pgx-pool-config`,")
+	buf.WriteString("Rules marked `off` in the tables above (`pgx-rowto-missing`, `pgx-sql-concat`,")
+	buf.WriteString(" `pgx-pool-close-missing`, `pgx-sendbatch-in-loop`, `pgx-pool-config`,")
 	buf.WriteString(" `pgx-pgerror-code`, `pgx-pool-stat-metrics`, `pgx-tracer-missing`,")
 	buf.WriteString(" and the deferred P3 rules `pgx-batch-atomicity`, `pgx-copyfrom-limits`)")
 	buf.WriteString(" never fire under the default configuration; enable them explicitly in the settings.\n\n")

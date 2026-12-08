@@ -1,18 +1,21 @@
 // Package rowsclosemissing implements the pgx-rows-close-missing rule: a
 // pgx.Rows value obtained from a call (Conn/Pool/Tx Query or
-// BatchResults.Query) must be closed in the same function, otherwise an
-// early return leaks the connection until GC. defer rows.Close() and the
-// pgx collector helpers (AppendRows, CollectRows, CollectOneRow,
-// CollectExactlyOneRow, ForEachRow) count as closed. A rows value that
-// escapes the function — returned to the caller, stored into a composite
-// value or a field, sent over a channel — has its close duty transferred
-// and is not reported, consistent with rulesutil.UnclosedResources
-// (batches) and the calibration decision. Passing the rows to a plain
-// helper function is still reported (documented false positive). The rule
-// does not try to prove loop exhaustion (design decision D2).
+// BatchResults.Query) must be closed by its owner, otherwise an early
+// return leaks the connection until GC. The owner is the function that
+// obtained the rows, or the function that received them as a pgx.Rows
+// parameter. defer rows.Close() and the pgx collector helpers (AppendRows,
+// CollectRows, CollectOneRow, CollectExactlyOneRow, ForEachRow) count as
+// closed. A rows value whose close duty leaves the function — returned to
+// the caller, stored into a composite value or a field, sent over a
+// channel, or passed as an argument to a helper call — is not reported,
+// consistent with rulesutil.UnclosedResources (batches) and the
+// calibration decision. The rule does not try to prove loop exhaustion
+// (design decision D2).
 package rowsclosemissing
 
 import (
+	"go/ast"
+
 	"github.com/timosha/pgxlint/internal/analysis"
 	"github.com/timosha/pgxlint/internal/rules/rulesutil"
 	goa "golang.org/x/tools/go/analysis"
@@ -22,7 +25,7 @@ var rule = &analysis.Rule{
 	ID:       "pgx-rows-close-missing",
 	Severity: analysis.SeverityHigh,
 	Phase:    analysis.Phase1,
-	Doc:      "a pgx.Rows value is never closed in the function that obtained it",
+	Doc:      "a pgx.Rows value obtained from a Query call or received as a parameter is never closed in its function",
 	DocURL:   "https://pkg.go.dev/github.com/jackc/pgx/v5#Rows.Close",
 	Example: &analysis.RuleExample{
 		Bad: `func users(ctx context.Context, pool *pgxpool.Pool) error {
@@ -53,7 +56,7 @@ var rule = &analysis.Rule{
     }
     return rows.Err()
 }`,
-		FalsePositives: "not flagged when rows.Close() is called in the function, via defer or explicitly\nnot flagged when rows is consumed by a pgx collector (pgx.CollectRows, pgx.CollectOneRow, pgx.CollectExactlyOneRow, pgx.ForEachRow, pgx.AppendRows)\nnot flagged when the close duty is transferred: rows is returned to the caller, stored into a composite value or struct field, or sent over a channel; a close in a same-package helper is a documented false positive — mitigate with defer rows.Close()",
+		FalsePositives: "not flagged when rows.Close() is called in the function, via defer or explicitly\nnot flagged when rows is consumed by a pgx collector (pgx.CollectRows, pgx.CollectOneRow, pgx.CollectExactlyOneRow, pgx.ForEachRow, pgx.AppendRows)\nnot flagged when the close duty is transferred: rows is returned to the caller, stored into a composite value or struct field, sent over a channel, or passed as an argument to a helper call — the callee owns closing it\na function that receives a pgx.Rows parameter and never closes it (no Close, collector, or re-escape) is reported",
 	},
 }
 
@@ -85,18 +88,32 @@ func run(pass *goa.Pass) {
 				if tracked.Call == nil {
 					continue
 				}
-				if rulesutil.RowsMethodCalled(pass, fn.Body, tracked.Recv, "Close") {
+				if rowsClosedOrTransferred(pass, fn.Body, tracked.Recv) {
 					continue
-				}
-				if rulesutil.RowsPassedToCollector(pass, fn.Body, tracked.Recv) {
-					continue
-				}
-				if rulesutil.RowsEscapes(pass, fn.Body, tracked.Recv) {
-					continue // ownership transferred to the caller or a wrapper
 				}
 				pass.Report(analysis.Diagnosticf(rule, tracked.Call.Pos(),
 					"rows from Query are never closed: an early return leaves the connection held; add defer rows.Close()"))
 			}
+			for _, tracked := range rulesutil.RowsParams(pass, fn) {
+				if rowsClosedOrTransferred(pass, fn.Body, tracked.Recv) {
+					continue
+				}
+				pass.Report(analysis.Diagnosticf(rule, fn.Name.Pos(),
+					"a pgx.Rows parameter is never closed: the function receiving rows owns closing it; add defer rows.Close()"))
+			}
 		}
 	}
+}
+
+// rowsClosedOrTransferred reports whether the rows value is closed in the
+// body or its close duty has left the function: a collector consumed it,
+// or it escaped via return/store/channel/argument pass.
+func rowsClosedOrTransferred(pass *goa.Pass, body *ast.BlockStmt, recv ast.Expr) bool {
+	if rulesutil.RowsMethodCalled(pass, body, recv, "Close") {
+		return true
+	}
+	if rulesutil.RowsPassedToCollector(pass, body, recv) {
+		return true
+	}
+	return rulesutil.RowsEscapes(pass, body, recv)
 }

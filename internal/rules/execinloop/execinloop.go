@@ -1,6 +1,7 @@
-// Package execinloop implements the pgx-exec-in-loop rule: Exec/Query
-// called inside a for loop over a collection without Batch/CopyFrom in
-// the same block; retry loops with backoff are exempt.
+// Package execinloop implements the pgx-exec-in-loop rule: Exec/Query/
+// QueryRow called inside a for loop on a loop-invariant pgx receiver
+// without Batch/CopyFrom in the same block; retry loops with backoff and
+// loop-varying receivers (cross-shard fan-out) are exempt.
 package execinloop
 
 import (
@@ -16,7 +17,7 @@ var rule = &analysis.Rule{
 	ID:       "pgx-exec-in-loop",
 	Severity: analysis.SeverityMedium,
 	Phase:    analysis.Phase1,
-	Doc:      "Exec/Query inside a for loop over a collection without Batch/CopyFrom",
+	Doc:      "Exec/Query/QueryRow inside a for loop on a loop-invariant pgx receiver without Batch/CopyFrom",
 	DocURL:   "https://pkg.go.dev/github.com/jackc/pgx/v5#Batch",
 	Example: &analysis.RuleExample{
 		Bad: `func execInRange(ctx context.Context, pool *pgxpool.Pool, ids []int) error {
@@ -35,6 +36,9 @@ var rule = &analysis.Rule{
 }`,
 		FalsePositives: `not flagged when the loop body uses pgx.Batch or CopyFrom (Queue/SendBatch) for the bulk operation
 not flagged when the loop is a retry loop: a time.Sleep or a backoff-library call (e.g. Backoff/Retry) between attempts exempts it
+the exemption is per loop body: an enclosing loop's Batch/retry exemption does not extend to a nested loop whose own body has neither
+not flagged when the receiver depends on the loop iteration — manual cross-shard fan-out: a range-value receiver (shard.Query), a range-key index (r.shards[k].Query), a body alias from a loop variable (shard := r.shards[i]), or a container assigned inside the loop (pools[k] = ...); loop-invariant body aliases (shard := r.shards[shardID] with shardID declared before the loop) are still reported
+loop dependence is name-based: a receiver produced by calling a closure that captures the loop variable is not recognized, and a name shadowed inside the loop is treated as the outer binding (known limitations)
 migration packages are a measured false-positive class on the calibration corpus: deliberate row-by-row statements in migrations are reported`,
 	},
 }
@@ -57,44 +61,82 @@ func newAnalyzer(cfg *analysis.Config) *goa.Analyzer {
 	}
 }
 
+// run walks each file once, tracking the stack of enclosing loops, and
+// reports Exec/Query/QueryRow calls on loop-invariant pgx receivers.
 func run(pass *goa.Pass) {
 	for _, file := range pass.Files {
 		if analysis.SkipTestFile(pass.Fset, file) {
 			continue
 		}
-		ast.Inspect(file, func(n ast.Node) bool {
-			loop, ok := n.(*ast.ForStmt)
-			if !ok {
-				return true
-			}
-			checkLoop(pass, loop.Body)
-			return true
-		})
-		ast.Inspect(file, func(n ast.Node) bool {
-			loop, ok := n.(*ast.RangeStmt)
-			if !ok {
-				return true
-			}
-			checkLoop(pass, loop.Body)
-			return true
-		})
+		ast.Walk(&loopWalker{pass: pass}, file)
 	}
 }
 
-// checkLoop reports Exec/Query calls inside the loop body when the body
-// has no Batch/CopyFrom usage and no retry backoff (time.Sleep or a
-// backoff call between attempts).
-func checkLoop(pass *goa.Pass, body *ast.BlockStmt) {
-	if body == nil {
+// loopWalker carries the stack of enclosing loops and the exemptions
+// (Batch/CopyFrom usage, retry backoff) aggregated from those loops.
+type loopWalker struct {
+	pass        *goa.Pass
+	loops       []ast.Node
+	exemptBatch bool
+	exemptRetry bool
+}
+
+func (w *loopWalker) Visit(n ast.Node) ast.Visitor {
+	switch l := n.(type) {
+	case *ast.ForStmt:
+		return w.enterLoop(l)
+	case *ast.RangeStmt:
+		return w.enterLoop(l)
+	case *ast.CallExpr:
+		w.checkCall(l)
+	}
+	return w
+}
+
+// enterLoop pushes the loop onto the stack and returns a child walker.
+// Exemptions are per loop body — the spec scopes them to Batch/CopyFrom
+// or retry backoff "in the same block"; an enclosing loop's exemption
+// does not extend to nested loops.
+func (w *loopWalker) enterLoop(loop ast.Node) ast.Visitor {
+	body := rulesutil.LoopBody(loop)
+	return &loopWalker{
+		pass:        w.pass,
+		loops:       append(w.loops[:len(w.loops):len(w.loops)], loop),
+		exemptBatch: hasBatchOrCopyFrom(w.pass, body),
+		exemptRetry: hasRetryBackoff(w.pass, body),
+	}
+}
+
+// checkCall reports Exec/Query/QueryRow calls on pgx types when the
+// receiver is invariant across the iterations of every enclosing loop.
+func (w *loopWalker) checkCall(call *ast.CallExpr) {
+	if len(w.loops) == 0 {
 		return
 	}
-	if hasRetryBackoff(pass, body) {
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok {
 		return
 	}
-	if hasBatchOrCopyFrom(pass, body) {
+	switch sel.Sel.Name {
+	case "Exec", "Query", "QueryRow":
+	default:
 		return
 	}
-	reportExecQuery(pass, body)
+	recv := analysis.SelectorRecvType(w.pass, sel)
+	if recv == nil {
+		return
+	}
+	if !isExecCapable(recv) {
+		return
+	}
+	if w.exemptBatch || w.exemptRetry {
+		return
+	}
+	if rulesutil.ReceiverDependsOnLoop(w.pass, sel.X, w.loops) {
+		return
+	}
+	w.pass.Report(analysis.Diagnosticf(rule, call.Pos(),
+		"%s inside a loop; use pgx.Batch or CopyFrom for bulk operations", sel.Sel.Name))
 }
 
 // hasRetryBackoff reports whether the loop body contains a time.Sleep
@@ -145,37 +187,8 @@ func hasBatchOrCopyFrom(pass *goa.Pass, body *ast.BlockStmt) bool {
 	return found
 }
 
-// reportExecQuery reports Exec/Query calls on pgx types in the body.
-func reportExecQuery(pass *goa.Pass, body *ast.BlockStmt) {
-	ast.Inspect(body, func(n ast.Node) bool {
-		call, ok := n.(*ast.CallExpr)
-		if !ok {
-			return true
-		}
-		sel, ok := call.Fun.(*ast.SelectorExpr)
-		if !ok {
-			return true
-		}
-		switch sel.Sel.Name {
-		case "Exec", "Query", "QueryRow":
-		default:
-			return true
-		}
-		recv := analysis.SelectorRecvType(pass, sel)
-		if recv == nil {
-			return true
-		}
-		if !isExecCapable(recv) {
-			return true
-		}
-		pass.Report(analysis.Diagnosticf(rule, call.Pos(),
-			"%s inside a loop; use pgx.Batch or CopyFrom for bulk operations", sel.Sel.Name))
-		return true
-	})
-}
-
-// isExecCapable reports whether the type is a concrete pgx type with
-// Exec/Query methods (*pgxpool.Pool, *pgx.Conn, *pgxpool.Conn).
+// isExecCapable reports whether the type is a pgx type with
+// Exec/Query methods (*pgxpool.Pool, *pgx.Conn, *pgxpool.Conn, pgx.Tx).
 func isExecCapable(t types.Type) bool {
-	return analysis.IsPgxPool(t) || analysis.IsPgxConn(t) || analysis.IsPgxPoolConn(t)
+	return analysis.IsPgxPool(t) || analysis.IsPgxConn(t) || analysis.IsPgxPoolConn(t) || rulesutil.IsPgxTxInterface(t)
 }

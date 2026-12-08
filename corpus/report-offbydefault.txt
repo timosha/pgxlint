@@ -1,0 +1,30 @@
+== cloudnative-pg
+== crowdsec
+== goose
+== harbor
+   (Go module in src/, analyzed from there)
+   (partial: ./... does not fully resolve; analyzing 542 loadable packages)
+== hydra
+== nakama
+== openfga
+== pgx
+corpus/pgx/examples/chat/main.go:16:14: [pgx-pool-close-missing] Low: pgxpool.Pool created but Close() is never called in the package; close the pool on shutdown
+corpus/pgx/examples/url_shortener/main.go:78:12: [pgx-pool-close-missing] Low: pgxpool.Pool created but Close() is never called in the package; close the pool on shutdown
+== river
+== spicedb
+corpus/spicedb/internal/datastore/postgres/postgres.go:226:19: [pgx-pool-close-missing] Low: pgxpool.Pool created but Close() is never called in the package; close the pool on shutdown
+corpus/spicedb/internal/datastore/postgres/postgres.go:233:14: [pgx-pool-close-missing] Low: pgxpool.Pool created but Close() is never called in the package; close the pool on shutdown
+corpus/spicedb/internal/datastore/crdb/pool/pool.go:77:15: [pgx-pool-close-missing] Low: pgxpool.Pool created but Close() is never called in the package; close the pool on shutdown
+== teleport
+corpus/teleport/lib/backend/pgbk/pgbk.go:517:15: [pgx-sendbatch-in-loop] Info: SendBatch inside a loop; queue all queries into one pgx.Batch and send once after the loop
+   (78 analyzer skips on packages with type errors)
+== temporal
+   (39 analyzer skips on packages with type errors)
+== zitadel
+   (partial: ./... does not fully resolve; analyzing 225 loadable packages)
+corpus/zitadel/internal/database/cockroach/crdb.go:122:15: [pgx-pool-close-missing] Low: pgxpool.Pool created but Close() is never called in the package; close the pool on shutdown
+   (362 analyzer skips on packages with type errors)
+
+== rule totals
+   6 [pgx-pool-close-missing]
+   1 [pgx-sendbatch-in-loop]

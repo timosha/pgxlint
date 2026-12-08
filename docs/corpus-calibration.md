@@ -62,6 +62,41 @@ the default configuration.
 | pgx-rows-close-missing | 2 after the ownership-transfer semantics — 1 genuine leak (the pgx todo example), 1 helper-close false positive (teleport) | Default set (High) |
 | pgx-namedargs-mix | 0 | Default set (Medium) |
 | pgx-tx-pool-bypass | 0 after calibration, including the Begin/BeginTx/BeginFunc extension | Default set (High) |
+| pgx-release-with-open-tx | 1 — the error-guard release in pgx's own `pgxpool.Pool.BeginTx` (a failed Begin leaves no open transaction) | Default set (High); the begin-error-guard suppression is measured-FP-driven, 0 findings after the fix |
+| pgx-pool-conn-close | 0 | Default set (Low) |
+| pgx-sql-concat | 0 after the trusted-variable refinement (2026-12-08 run; the 2 teleport findings were the dynamic-identifier class — `tableName` reassigned from `pgx.Identifier{tableName}.Sanitize()` in the same function is now trusted) | Off-by-default (Medium); stays off |
+| pgx-pool-close-missing | 6 with the rule enabled (2026-12-08 run) — 2 example programs, 4 the cross-package FP class | Off-by-default (Low); stays off |
+| pgx-sendbatch-in-loop | 1 with the rule enabled (2026-12-08 run) — deliberate per-iterator-step chunking (teleport) | Off-by-default (Info); stays off |
+| pgx-waitfornotification-hold | 0 with the rule enabled (2026-12-08 run) | Off-by-default (Medium); stays off |
+
+## add-pool-tx-sql-rules run (2026-12)
+
+The two default-on rules of `add-pool-tx-sql-rules` were measured with
+`scripts/measure-fp.sh` over the same 13-project corpus.
+`pgx-pool-conn-close` reported 0 findings. `pgx-release-with-open-tx`
+reported 1 finding — the error-guard release in pgx's own
+`pgxpool.Pool.BeginTx`: a failed `BeginTx` leaves no open transaction,
+so the immediate `c.Release()` is correct. The begin-error-guard
+suppression (a release call inside the `if err != nil` block that
+immediately follows the `Begin`/`BeginTx` assignment) was implemented
+from this measurement, with a regression fixture; the re-run reports 0
+findings for both rules. The four off-by-default heuristic rules
+(`pgx-sql-concat`, `pgx-pool-close-missing`, `pgx-sendbatch-in-loop`,
+`pgx-waitfornotification-hold`) stay off the default set until measured
+with the rule enabled, per the catalog policy.
+
+The `pgx-exec-in-loop` total rose from 10 to 32 in this run: the rule
+learned `pgx.Tx` receivers (add-pool-tx-sql-rules) and several corpus
+packages that previously failed to type-check now resolve (per-project
+analyzer skips dropped accordingly), so more call sites became visible.
+
+A second pass with the four off-by-default heuristic rules enabled
+explicitly measured their noise (2026-12-08, see
+`corpus/report-offbydefault.txt` and the summary in
+`corpus/REPORT-2026-12-08.md`): pgx-pool-close-missing 6,
+pgx-sql-concat 0 (2 before the trusted-variable refinement),
+pgx-sendbatch-in-loop 1, pgx-waitfornotification-hold 0 — all four
+stay off the default set.
 
 ## Expanded corpus run (2026-12, 13 projects)
 

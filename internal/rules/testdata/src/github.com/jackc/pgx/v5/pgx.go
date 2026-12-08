@@ -37,6 +37,20 @@ type CommandTag string
 
 type Identifier []string
 
+// Sanitize mirrors pgx.Identifier.Sanitize.
+func (i Identifier) Sanitize() string { return "" }
+
+// Notification mirrors pgx.Notification.
+type Notification struct{}
+
+// Connect mirrors pgx.Connect.
+func Connect(ctx context.Context, connString string) (*Conn, error) { return nil, nil }
+
+// ConnectConfig mirrors pgx.ConnectConfig.
+func ConnectConfig(ctx context.Context, connConfig *ConnConfig) (*Conn, error) {
+	return nil, nil
+}
+
 type Batch struct{}
 
 func (b *Batch) Queue(query string, arguments ...any) *QueuedQuery { return nil }
@@ -72,6 +86,9 @@ func (c *Conn) QueryRow(ctx context.Context, sql string, args ...any) Row { retu
 func (c *Conn) SendBatch(ctx context.Context, b *Batch) BatchResults      { return nil }
 func (c *Conn) Close(ctx context.Context) error                           { return nil }
 func (c *Conn) Ping(ctx context.Context) error                            { return nil }
+func (c *Conn) WaitForNotification(ctx context.Context) (*Notification, error) {
+	return nil, nil
+}
 
 type TxOptions struct{}
 
