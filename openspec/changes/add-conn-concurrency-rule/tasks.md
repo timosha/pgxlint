@@ -56,7 +56,7 @@
 - [x] 3.2 Regenerate `docs/rules.md` (`UPDATE_DOCS=1 go test ./internal/registry/
       -run TestDocsUpToDate`); verify the test passes without `UPDATE_DOCS`
       afterwards
-- [ ] 3.3 Update the AGENTS.md off-by-default list with `pgx-conn-concurrency`
+- [x] 3.3 Update the AGENTS.md off-by-default list with `pgx-conn-concurrency`
 - [x] 3.4 Final integration check: `go build ./...`, `go test ./...`,
       `golangci-lint run ./...`; verify a green run
 
