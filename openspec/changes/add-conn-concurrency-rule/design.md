@@ -413,6 +413,54 @@ fields — FP rows 3/9/15), so the rule reports nothing there. The rule is
 viable as an off-by-default Info rule (zero measured noise); its usefulness
 depends on accepting the v1 scope or extending it per D7/v2.
 
+### Full corpus (2026-12-09)
+
+Methodology: after tasks 4.2/4.3 landed (commits `593d3f3`, `0cd3cc4`),
+`scripts/fetch-corpus.sh` cloned the complete 13-project corpus (shallow
+clones) into a fresh persistent directory; the clones are reused across runs
+(the per-repo commit hash below pins what the measurement ran against, which
+makes re-runs comparable). `scripts/measure-fp.sh` rebuilt the standalone
+driver from the current tree and ran it with `-pgx-conn-concurrency=true`
+over every repository (EXTRA_FLAGS path; the default configuration is
+untouched). Every `pgx-conn-concurrency` report is labeled by hand.
+
+Pinned corpus commits (2026-12-09):
+
+| Repo | Commit | pgx-conn-concurrency | Baseline (other rules) |
+|------|--------|----------------------|------------------------|
+| riverqueue/river | `1f19003` | 0 | 3 |
+| pressly/goose | `c2c0d0c` | 0 | 0 |
+| jackc/pgx | `4fcdf1f` | 0 | 61 |
+| goharbor/harbor | `09e7a9e` | 0 | 0 |
+| temporalio/temporal | `06c567e` | 0 | 5 |
+| ory/hydra | `4174065` | 0 | 0 |
+| gravitational/teleport | `1283425b` | 0 | 22 |
+| crowdsecurity/crowdsec | `8a7a177` | 0 | 0 |
+| zitadel/zitadel | `c782a25` | 0 | 3 |
+| heroiclabs/nakama | `0425901` | 0 | 12 |
+| cloudnative-pg/cloudnative-pg | `2a4f9e5` | 0 | 0 |
+| authzed/spicedb | `2993eb0` | 0 | 41 |
+| openfga/openfga | `63c3b72` | 0 | 2 |
+
+No repository was skipped (13/13 analyzed; every clone succeeded on the
+first attempt). Baseline sanity columns show the driver working across
+pgx-native libraries, services, stdlib-driver applications and the upstream
+driver itself (149 baseline diagnostics total).
+
+Labeled findings: none — 0 reports of `pgx-conn-concurrency`, nothing to
+label. Positive control against a silent zero: the same binary and
+invocation path produce exactly the expected diagnostic on a scratch module
+importing real pgx v5.13.0 (`go func(){ conn.Ping(ctx) }()` with a later
+parent use -> "[pgx-conn-concurrency] Info: Conn captured by a goroutine"),
+and the analysistest fixture suite exercises all reporting and suppression
+scenarios.
+
+Measured false-positive rate: **0%** on the full corpus. D4 severity
+revisit: **Info stands** — with zero reports there is no labeled evidence
+(either FP or TP volume) that would justify moving an off-by-default rule up
+the severity scale; a severity change would also need a measured true
+positive on real code, not only fixtures.
+
 ## Gate decision (2026-12-09)
 
 GO — the user approved implementation on 2026-12-09.
