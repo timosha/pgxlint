@@ -69,3 +69,24 @@ func TestOffByDefaultPolicy(t *testing.T) {
 		}
 	}
 }
+
+// TestConnConcurrencyDisabledByDefault verifies the "The rule is
+// disabled by default" scenario of the pgx-conn-concurrency requirement:
+// a speculative heuristic never reports under the default configuration.
+func TestConnConcurrencyDisabledByDefault(t *testing.T) {
+	cfg := &analysis.Config{}
+	if cfg.IsEnabled("pgx-conn-concurrency") {
+		t.Error("pgx-conn-concurrency must be off by default")
+	}
+}
+
+// TestConnConcurrencyExplicitEnablement verifies the "Explicit
+// enablement" scenario of the pgx-conn-concurrency requirement: enabling
+// the rule in the configuration activates it (the P2 phase is active by
+// default).
+func TestConnConcurrencyExplicitEnablement(t *testing.T) {
+	cfg := &analysis.Config{Enabled: []string{"pgx-conn-concurrency"}}
+	if !cfg.IsEnabled("pgx-conn-concurrency") {
+		t.Error("pgx-conn-concurrency must start reporting when enabled in the configuration")
+	}
+}
