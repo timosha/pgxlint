@@ -666,6 +666,10 @@ Documentation: https://pkg.go.dev/github.com/jackc/pgx/v5/stdlib
 - **WHEN** the package contains a blank import of `github.com/jackc/pgx/v5/stdlib`
 - **THEN** no `pgx-stdlib-import` diagnostic is reported
 
+#### Scenario: sql.Open only in a test file is not flagged
+- **WHEN** `sql.Open("pgx", dsn)` appears only in a `_test.go` file and the skip-tests configuration is on
+- **THEN** no `pgx-stdlib-import` diagnostic is reported
+
 ### Requirement: pgx-v4-import rule
 The analyzer SHALL report (Medium) when a single package imports both
 `github.com/jackc/pgx/v4` and `github.com/jackc/pgx/v5` (per-package analysis;

@@ -33,5 +33,5 @@
 
 ## 5. Validation
 
-- [ ] 5.1 `openspec validate --specs`, `go build ./...`, `go test ./...`,
+- [x] 5.1 `openspec validate --specs`, `go build ./...`, `go test ./...`,
       `golangci-lint run ./...`
