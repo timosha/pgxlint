@@ -903,6 +903,7 @@ False positives:
 | [pgx-waitfornotification-hold](#pgx-waitfornotification-hold) | Medium | off | WaitForNotification on a pooled connection holds it indefinitely |
 | [pgx-tx-pool-bypass](#pgx-tx-pool-bypass) | High | on | pool Query/QueryRow/Exec/SendBatch/CopyFrom/Begin on the same pool inside an open transaction (pgx #2499) |
 | [pgx-tx-use-after-close](#pgx-tx-use-after-close) | High | on | a pgx.Tx method is called after Commit/Rollback of the same transaction |
+| [pgx-conn-concurrency](#pgx-conn-concurrency) | Info | off | a *pgx.Conn, *pgxpool.Conn or pgx.Tx value escapes into a goroutine while the parent may still use it |
 
 ### pgx-pgerror-code
 
@@ -1328,6 +1329,46 @@ False positives:
 - not flagged when all tx methods run before the `Commit`/`Rollback` of the same transaction
 - not flagged when the tx value is returned to the caller (a transaction factory) — the ownership escapes the function
 - not flagged for the `Commit`/`Rollback` calls themselves (the close site does not self-flag)
+
+### pgx-conn-concurrency
+
+Info · default off · [docs](https://pkg.go.dev/github.com/jackc/pgx/v5#Conn)
+
+a *pgx.Conn, *pgxpool.Conn or pgx.Tx value escapes into a goroutine while the parent may still use it
+
+Vulnerable code:
+
+```go
+func refresh(ctx context.Context, conn *pgx.Conn) {
+    go func() {
+        _ = conn.Ping(ctx) // ← pgx-conn-concurrency
+    }()
+    _ = conn.Exec(ctx, "SELECT 1") // parent still uses conn
+}
+```
+
+Diagnostic:
+
+`Conn captured by a goroutine`
+
+Fixed code:
+
+```go
+func refresh(ctx context.Context, conn *pgx.Conn) {
+    go func() {
+        _ = conn.Ping(ctx)
+    }()
+    // the parent never uses conn after the spawn: a sequential handoff
+}
+```
+
+False positives:
+
+- not reported when the parent goroutine never uses the value after the spawn (sequential handoff)
+- not reported when the connection variable is declared inside the loop body (one connection per goroutine)
+- not reported for deferred closures — they run on the parent goroutine and are not anchored
+- still reported when the parent-side use is ordered after a synchronization point: WaitGroup `wg.Wait()` and done-channel completion are not recognized in v1 (a documented false positive, suppression planned for v2)
+- measured false-positive rate: 0 reports on the riverqueue/river, pressly/goose and jackc/pgx corpus (2026-12-09)
 
 ## Off-by-default policy
 

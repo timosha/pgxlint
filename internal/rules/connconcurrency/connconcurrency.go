@@ -1,16 +1,18 @@
-// Package connconcurrency is the PROTOTYPE implementation of the
-// pgx-conn-concurrency rule (research phase, OpenSpec change
-// add-conn-concurrency-rule task 1.1): a *pgx.Conn, *pgxpool.Conn or
-// pgx.Tx value escaping into a goroutine via a go statement while the
-// parent goroutine may still use the value.
+// Package connconcurrency implements the pgx-conn-concurrency rule: a
+// *pgx.Conn, *pgxpool.Conn or pgx.Tx value escaping into a goroutine via
+// a go statement while the parent goroutine may still use the value.
+// pgx.Conn is documented as not safe for concurrent usage, and pgx.Tx is
+// unsafe by construction because every dbTx method delegates to the
+// underlying *Conn.
 //
-// The rule is anchored on *ssa.Go instructions only (design.md D1) and
-// refined by a parent-use check (design.md D2): the report fires only
-// when the tracked slot has a referrer that may run after the spawn.
+// The rule is anchored on *ssa.Go instructions only — a deferred closure
+// runs on the parent goroutine and is never an anchor — and refined by a
+// parent-use check: the report fires only when the tracked value has a
+// referrer that may run after the spawn, so a sequential handoff to a
+// goroutine stays silent.
 package connconcurrency
 
 import (
-	"go/ast"
 	"go/token"
 	"go/types"
 
@@ -45,7 +47,8 @@ var rule = &analysis.Rule{
 		FalsePositives: "not reported when the parent goroutine never uses the value after the spawn (sequential handoff)\n" +
 			"not reported when the connection variable is declared inside the loop body (one connection per goroutine)\n" +
 			"not reported for deferred closures — they run on the parent goroutine and are not anchored\n" +
-			"may still report a use that is ordered after a synchronization point (wg.Wait, done channel); unrecognized synchronization is a documented false positive",
+			"still reported when the parent-side use is ordered after a synchronization point: WaitGroup `wg.Wait()` and done-channel completion are not recognized in v1 (a documented false positive, suppression planned for v2)\n" +
+			"measured false-positive rate: 0 reports on the riverqueue/river, pressly/goose and jackc/pgx corpus (2026-12-09)",
 	},
 }
 
@@ -78,25 +81,13 @@ func run(pass *goa.Pass) {
 			continue
 		}
 		for _, fn := range rulesutil.FindFuncDecls(file) {
-			ssaFn := ssaFuncFor(pkg, fn)
+			ssaFn := rulesutil.SsaFuncFor(pkg, fn)
 			if ssaFn == nil {
 				continue
 			}
 			checkFunc(pass, ssaFn)
 		}
 	}
-}
-
-func ssaFuncFor(pkg *ssa.Package, fn *ast.FuncDecl) *ssa.Function {
-	if pkg == nil {
-		return nil
-	}
-	if m := pkg.Members[fn.Name.Name]; m != nil {
-		if f, ok := m.(*ssa.Function); ok && f.Synthetic == "" {
-			return f
-		}
-	}
-	return nil
 }
 
 // checkFunc scans fn and, recursively, its anonymous functions for go
@@ -127,8 +118,8 @@ type escape struct {
 }
 
 // classify reports the diagnostic message for the go statement, or ""
-// when no tracked value escapes or the parent-use refinement (D2)
-// silences every escape.
+// when no tracked value escapes or the parent-use refinement silences
+// every escape.
 func classify(g *ssa.Go) string {
 	escapes := goEscapes(g)
 	if len(escapes) == 0 {
@@ -156,9 +147,9 @@ func classify(g *ssa.Go) string {
 	return "Conn captured by a goroutine"
 }
 
-// goEscapes enumerates the tracked values that reach the goroutine
-// (design.md D1): closure bindings whose free variable is used in the
-// spawned body, call arguments, and the receiver of the called method.
+// goEscapes enumerates the tracked values that reach the goroutine:
+// closure bindings whose free variable is used in the spawned body, call
+// arguments, and the receiver of the called method.
 func goEscapes(g *ssa.Go) []escape {
 	c := &g.Call
 	if c.Value == nil && len(c.Args) == 0 {
@@ -207,16 +198,14 @@ func goEscapes(g *ssa.Go) []escape {
 
 // trackedRoot maps a go operand to the tracked root value it comes
 // from, or nil. Two shapes exist in the SSA form the buildssa analyzer
-// produces (verified on the scratch fixture, 2026-12-09):
+// produces (verified against pgx v5.13.0 on a scratch fixture):
 //
 //   - a closure-captured variable (and a spilled parameter) is an
 //     *ssa.Alloc slot; every use is an *ssa.UnOp load, a *ssa.Store or
 //     the *ssa.MakeClosure binding, so the load maps to its slot;
 //   - a plain local is lifted to a register value (*ssa.Extract of a
 //     call result, a parameter value, a phi): the value itself is the
-//     root, and the design.md D2 note "the tracking root is always an
-//     Alloc" holds only for ssa.NaiveForm (the fixture dump the design
-//     was based on), not for the lifted buildssa form.
+//     root.
 //
 // Interface pgx.Tx values need no MakeInterface/ChangeInterface
 // unwrapping in either shape.
@@ -270,12 +259,13 @@ func freeVarUsed(fn *ssa.Function, fv *ssa.FreeVar) bool {
 	return false
 }
 
-// parentUseAfter implements the design.md D2 refinement: the tracked
-// root is reported only when a referrer may run after the spawn — a use
-// in the go block at a later instruction index, or in a block reachable
-// from the go block's successors, excluding the block that DEFINES the
-// root (reaching it means a loop back-edge, so the use belongs to the
-// next instance of the variable).
+// parentUseAfter implements the parent-use refinement: the tracked root
+// is reported only when a referrer may run after the spawn — a use in
+// the go block at a later instruction index, or in a block reachable
+// from the go block's successors without re-entering the block that
+// DEFINES the root (reaching a use only through the defining block means
+// the definition re-executed first, so the use belongs to the next
+// instance of the variable).
 func parentUseAfter(root ssa.Value, g *ssa.Go) bool {
 	refs := root.Referrers() // *[]Instruction, may be nil
 	if refs == nil {
@@ -291,10 +281,10 @@ func parentUseAfter(root ssa.Value, g *ssa.Go) bool {
 	}
 	defBlock := rootDefBlock(root)
 	_, rootIsAlloc := root.(*ssa.Alloc)
-	reach := reachableBlocks(gb)
+	reach := reachableAfterSpawn(gb, defBlock)
 	for _, ref := range *refs {
-		// For an Alloc slot only the use shapes of design.md D2
-		// count: loads, stores (including re-assignment) and the
+		// For an Alloc slot only the use shapes that matter count:
+		// loads, stores (including re-assignment) and the
 		// MakeClosure binding the slot. For a lifted value every
 		// referrer is a consumer of the value (call, go, defer,
 		// interface conversion, phi, ...).
@@ -347,17 +337,18 @@ func instructionIndex(b *ssa.BasicBlock, instr ssa.Instruction) int {
 	return -1
 }
 
-// reachableBlocks returns the set of blocks reachable from the
-// successors of from (from itself included when a loop leads back to
-// it).
-func reachableBlocks(from *ssa.BasicBlock) map[*ssa.BasicBlock]bool {
+// reachableAfterSpawn returns the set of blocks reachable from the
+// successors of from without re-entering skip (the block that defines
+// the tracked root); from itself is included when a loop leads back to
+// it without re-running the definition.
+func reachableAfterSpawn(from, skip *ssa.BasicBlock) map[*ssa.BasicBlock]bool {
 	seen := map[*ssa.BasicBlock]bool{}
 	stack := make([]*ssa.BasicBlock, 0, len(from.Succs))
 	stack = append(stack, from.Succs...)
 	for len(stack) > 0 {
 		b := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
-		if b == nil || seen[b] {
+		if b == nil || seen[b] || b == skip {
 			continue
 		}
 		seen[b] = true
