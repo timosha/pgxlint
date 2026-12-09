@@ -1369,7 +1369,7 @@ False positives:
 - not reported for deferred closures — they run on the parent goroutine and are not anchored
 - not reported when the parent-side use follows synchronization the rule recognizes: a `wg.Wait()` tied to a `Done()` in the goroutine body, an errgroup `Wait()` on the same group, or an unconditional receive of a channel the goroutine closes or sends on after its last use of the value
 - still reported when synchronization is not recognized: `time.Sleep`/`<-time.After` weak waits, a done channel passed to the goroutine as an argument, or a `select`-arm receive
-- measured false-positive rate: 0 reports on the riverqueue/river, pressly/goose and jackc/pgx corpus (2026-12-09, including the errgroup and channel-send extension)
+- measured false-positive rate: 0 reports on the 13-repository pgx corpus (2026-12-09, full corpus, including the errgroup and channel-send extension)
 
 ## Off-by-default policy
 
