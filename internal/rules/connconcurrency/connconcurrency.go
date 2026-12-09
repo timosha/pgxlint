@@ -301,7 +301,7 @@ func parentUseAfter(root ssa.Value, g *ssa.Go) bool {
 		var instr ssa.Instruction
 		switch r := ref.(type) {
 		case *ssa.UnOp, *ssa.Store, *ssa.MakeClosure:
-			instr = r.(ssa.Instruction)
+			instr = r
 		default:
 			if rootIsAlloc {
 				continue
