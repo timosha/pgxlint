@@ -431,3 +431,38 @@ GO — the user approved implementation on 2026-12-09.
   (errgroup-style calls, method values, struct fields). The scope extensions
   of tasks 4.2/4.3 stay out of this change and are handled as a separate
   follow-up change at archive time.
+
+## v2 scope extension (2026-12-09)
+
+Per the user decision of 2026-12-09, tasks 4.2 and 4.3 are implemented within
+this change instead of a follow-up change (the sentence above predates that
+decision). Severity stays Info: D4 conditions the revisit on the corpus
+measurement, which showed 0 false positives but 0 in-scope true positives —
+no evidence for an upgrade — and no artifact names a target severity.
+Implemented:
+
+- Errgroup anchoring: `(*errgroup.Group).Go(func(){...})` has no `*ssa.Go`;
+  the func-literal argument is treated like the go-statement closure path
+  (captured pgx values escape; the parent-use refinement applies at the
+  call). Errgroup also joins the recognized synchronization: `g.Wait()` on
+  the same group suppresses the parent uses it orders.
+- Channel-send anchoring: a `*ssa.Send` of a tracked value is an escape
+  point ("Conn sent to another goroutine"); a send the parent does not
+  follow with uses stays a legitimate sequential handoff (the D3 rationale).
+- D7 suppression: a parent-side use is not reported when it is ordered after
+  (a) `wg.Wait()` whose slot receives a `Done()` in the spawned body
+  (deferred or not), (b) `g.Wait()` on the errgroup group that spawned the
+  body, or (c) an unconditional receive of a channel the body closes or
+  sends on after its last use of the value. Slot identity is resolved
+  through the MakeClosure bindings (free var -> parent slot); a deferred
+  close counts as end-of-body. Unrecognized patterns stay reported:
+  `time.Sleep`/`<-time.After` weak waits, a done channel passed as a
+  go-call argument, `select`-arm receives.
+- Corpus re-measurement (2026-12-09, extended rule): 0 pgx-conn-concurrency
+  reports on riverqueue/river (3 baseline diagnostics), pressly/goose (0) and
+  jackc/pgx (69 baseline diagnostics, the corpus checkout having moved since
+  the v1 run); measure-fp.sh rebuilt the driver from the extended tree, and
+  the analysistest fixtures are the positive control. The measured
+  false-positive rate stays 0%. The extended rule still misses the
+  indirect-escape shapes this corpus actually contains (struct fields,
+  method values).

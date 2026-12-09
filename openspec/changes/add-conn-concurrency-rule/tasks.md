@@ -65,9 +65,9 @@
 - [x] 4.1 Measure the false-positive rate on the corpus of real open-source
       projects (`scripts/fetch-corpus.sh`, `scripts/measure-fp.sh`); record the
       result in docs
-- [ ] 4.2 Consider a severity upgrade and the v2 scope (errgroup `g.Go` via the
+- [x] 4.2 Consider a severity upgrade and the v2 scope (errgroup `g.Go` via the
       loopclosure `goInvoke` precedent, channel sends) based on the measurement
-- [ ] 4.3 Implement synchronization recognition per design.md D7 (WaitGroup /
+- [x] 4.3 Implement synchronization recognition per design.md D7 (WaitGroup /
       errgroup `Wait` tied to a `.Done()` in the goroutine body, unconditional
       done-channel receive whose close/send is not followed by uses of the slot
       in the goroutine), re-run the corpus measurement, and add the spec
