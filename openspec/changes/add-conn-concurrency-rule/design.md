@@ -352,6 +352,15 @@ outside reports (the `go` re-executes on the back edge with the same value),
 while a root defined inside the loop body stays silent. `routeargs.go` needed
 no change (see above).
 
+Refinement (2026-12-09, implementation): a referrer reached from the `go`
+statement only through the block that defines the root is excluded as well —
+the definition re-executes first on every such path, so the use belongs to
+the next instance of the variable. This keeps
+`for { c := acquire(); if err != nil { continue }; go func() { c.Exec(ctx) }() }`
+silent when an intervening branch splits the allocation and the `go` into
+different blocks (the loop back edge would otherwise reach the `go` block
+itself and resurface the binding `MakeClosure` as a "later use").
+
 ## Corpus measurement (2026-12-09)
 
 Task 1.2 (same branch). Setup: `scripts/measure-fp.sh` now passes trailing

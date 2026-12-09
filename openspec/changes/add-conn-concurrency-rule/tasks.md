@@ -30,16 +30,16 @@
 
 ## 2. Implementation (only after the gate passes)
 
-- [ ] 2.1 Hoist the tx-interval primitives (`dominates`, `dominatedByAny`,
+- [x] 2.1 Hoist the tx-interval primitives (`dominates`, `dominatedByAny`,
       `blockOf`, `sameValue`) from `internal/rules/txpoolbypass` into
       `internal/rules/rulesutil` and reuse them from `txpoolbypass` and
       `acquirerelease`; apply on top of the `extend-lint-rule-catalog` version
       of `txpoolbypass.go`; verify `go test ./internal/rules/...`
-- [ ] 2.2 Implement `internal/rules/connconcurrency` (severity Info, Phase P2,
+- [x] 2.2 Implement `internal/rules/connconcurrency` (severity Info, Phase P2,
       `OffByDefault: true`) anchored on `*ssa.Go` instructions per design.md D1,
       requiring `ssainfra.Analyzer` and no-op when `ssainfra.Pkg(pass) == nil`;
       verify the rule is registered with the stable ID `pgx-conn-concurrency`
-- [ ] 2.3 Add analysistest fixtures for every scenario: "Conn captured by a
+- [x] 2.3 Add analysistest fixtures for every scenario: "Conn captured by a
       goroutine", "Method call started as a goroutine", "Sequential handoff is
       not flagged", "Deferred closure is not flagged", "Two goroutines share one
       value", "A slot declared inside the loop is not flagged" (negative cases
