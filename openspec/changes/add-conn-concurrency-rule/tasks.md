@@ -45,24 +45,24 @@
       value", "A slot declared inside the loop is not flagged" (negative cases
       in a `.go` file with no `// want` directives); verify `go test
       ./internal/rules/connconcurrency/...`
-- [ ] 2.4 Add the enablement tests "The rule is disabled by default" / "Explicit
+- [x] 2.4 Add the enablement tests "The rule is disabled by default" / "Explicit
       enablement" alongside `TestOffByDefaultPolicy`; verify `go test
       ./internal/core/...`
 
 ## 3. Integration and documentation
 
-- [ ] 3.1 Register the rule in `internal/rules/rules.go` (blank import of
+- [x] 3.1 Register the rule in `internal/rules/rules.go` (blank import of
       `internal/rules/connconcurrency`); verify the registry lists the rule
-- [ ] 3.2 Regenerate `docs/rules.md` (`UPDATE_DOCS=1 go test ./internal/registry/
+- [x] 3.2 Regenerate `docs/rules.md` (`UPDATE_DOCS=1 go test ./internal/registry/
       -run TestDocsUpToDate`); verify the test passes without `UPDATE_DOCS`
       afterwards
 - [ ] 3.3 Update the AGENTS.md off-by-default list with `pgx-conn-concurrency`
-- [ ] 3.4 Final integration check: `go build ./...`, `go test ./...`,
+- [x] 3.4 Final integration check: `go build ./...`, `go test ./...`,
       `golangci-lint run ./...`; verify a green run
 
 ## 4. Follow-up
 
-- [ ] 4.1 Measure the false-positive rate on the corpus of real open-source
+- [x] 4.1 Measure the false-positive rate on the corpus of real open-source
       projects (`scripts/fetch-corpus.sh`, `scripts/measure-fp.sh`); record the
       result in docs
 - [ ] 4.2 Consider a severity upgrade and the v2 scope (errgroup `g.Go` via the
