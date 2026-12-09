@@ -21,7 +21,7 @@
       and label every report by hand (target: document the measured
       false-positive rate in design.md); verify the measurement covers the
       corpus
-- [ ] 1.3 Decide go/no-go at the gate; if no-go: remove the delta spec from this
+- [x] 1.3 Decide go/no-go at the gate; if no-go: remove the delta spec from this
       change and close the change as abandoned (record the decision in design.md)
 - [x] 1.4 Decide whether the spec delta needs the two cases the fixture dump
       added ("a slot declared inside the loop is not flagged", "two goroutines

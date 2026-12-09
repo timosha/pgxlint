@@ -54,14 +54,27 @@ Documentation: https://pkg.go.dev/github.com/jackc/pgx/v5#Conn
 ## MODIFIED Requirements
 
 ### Requirement: Off-by-default policy
-Rules with high false-positive risk or speculative heuristics (`pgx-rowto-missing`,
-`pgx-pool-stat-metrics`, `pgx-tracer-missing`, `pgx-batch-atomicity`,
-`pgx-copyfrom-limits`, `pgx-conn-concurrency`) SHALL be disabled by default and
-enabled explicitly via the configuration.
+Rules with high false-positive risk or speculative heuristics
+(`pgx-rowto-missing`, `pgx-pool-stat-metrics`, `pgx-tracer-missing`,
+`pgx-batch-atomicity`, `pgx-copyfrom-limits`, `pgx-conn-concurrency`),
+corpus-revoked rules (`pgx-pool-config`, `pgx-pgerror-code`), and the
+heuristic rules `pgx-sql-concat`, `pgx-pool-close-missing`,
+`pgx-sendbatch-in-loop`, `pgx-waitfornotification-hold` SHALL be disabled by
+default and enabled explicitly via the configuration.
 
 #### Scenario: A speculative rule is disabled
 - **WHEN** the user runs pgxlint with the default configuration
 - **THEN** no `pgx-batch-atomicity` diagnostic is reported
+
+#### Scenario: A corpus-revoked rule is disabled
+- **WHEN** the user runs pgxlint with the default configuration
+- **THEN** no `pgx-pool-config` and no `pgx-pgerror-code` diagnostic is reported
+
+#### Scenario: A heuristic rule of this change is disabled
+- **WHEN** the user runs pgxlint with the default configuration
+- **THEN** no `pgx-sql-concat`, `pgx-pool-close-missing`,
+  `pgx-sendbatch-in-loop`, or `pgx-waitfornotification-hold` diagnostic is
+  reported
 
 #### Scenario: Explicit enablement
 - **WHEN** the user enables `pgx-rowto-missing` in the configuration

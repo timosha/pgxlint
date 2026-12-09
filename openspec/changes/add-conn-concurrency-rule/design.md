@@ -403,3 +403,22 @@ paths out of v1 scope (errgroup-style `g.Go` calls, method values, struct
 fields — FP rows 3/9/15), so the rule reports nothing there. The rule is
 viable as an off-by-default Info rule (zero measured noise); its usefulness
 depends on accepting the v1 scope or extending it per D7/v2.
+
+## Gate decision (2026-12-09)
+
+GO — the user approved implementation on 2026-12-09.
+
+- D6 (a) satisfied: the parent-use refinement is implementable and was verified
+  on the prototype (commit `4632c93`) with the documented lifting deviation
+  from D2 ("Deviation from D2: lifting, not NaiveForm" above) — all eight
+  scratch-fixture behaviors match the design, including the loop forms and
+  interface `pgx.Tx` tracking.
+- D6 (b) satisfied: the measured false-positive rate on the corpus
+  (riverqueue/river, pressly/goose, jackc/pgx) is 0% — 0 reports, nothing to
+  label; see "Corpus measurement (2026-12-09)" above for the per-repo results
+  and the hand-labeling sweep.
+- Low yield noted: the corpus produced no in-scope true positives either —
+  real-world escapes go predominantly through paths out of v1 scope
+  (errgroup-style calls, method values, struct fields). The scope extensions
+  of tasks 4.2/4.3 stay out of this change and are handled as a separate
+  follow-up change at archive time.
