@@ -5,6 +5,12 @@
 # false-positive rate is measured on these projects (see measure-fp.sh).
 #
 # Usage: scripts/fetch-corpus.sh [target-dir]   (default: corpus/)
+#
+# Idempotent: a repository is cloned only when its directory does not exist
+# yet; existing clones are never deleted or re-cloned. With
+# PGX_CORPUS_UPDATE=1 an existing clone is updated in place via fetch plus a
+# fast-forward merge (a diverged clone is kept untouched with a warning);
+# without it, existing clones are skipped as-is.
 set -euo pipefail
 
 TARGET_DIR="${1:-corpus}"
@@ -37,7 +43,22 @@ for repo in "${PROJECTS[@]}"; do
   name="$(basename "$repo")"
   dest="$TARGET_DIR/$name"
   if [ -d "$dest/.git" ]; then
-    echo "skip $name (already cloned)"
+    if [ "${PGX_CORPUS_UPDATE:-0}" = "1" ]; then
+      echo "update $repo"
+      if ! git -C "$dest" fetch --quiet --depth 1 origin; then
+        echo "WARN: fetch failed for $repo; keeping the existing clone" >&2
+        continue
+      fi
+      if ! git -C "$dest" merge --quiet --ff-only FETCH_HEAD 2>/dev/null; then
+        echo "WARN: $repo diverged from origin; keeping the existing clone" >&2
+      fi
+    else
+      echo "skip $repo (already cloned; set PGX_CORPUS_UPDATE=1 to fetch updates)"
+    fi
+    continue
+  fi
+  if [ -e "$dest" ]; then
+    echo "WARN: $dest exists but is not a git clone; leaving it untouched" >&2
     continue
   fi
   echo "clone $repo"
