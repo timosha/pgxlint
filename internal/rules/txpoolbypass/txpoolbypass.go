@@ -6,8 +6,6 @@ package txpoolbypass
 
 import (
 	"go/ast"
-	"go/token"
-	"go/types"
 
 	"github.com/timosha/pgxlint/internal/analysis"
 	"github.com/timosha/pgxlint/internal/rules/rulesutil"
@@ -165,7 +163,7 @@ func checkFunc(pass *goa.Pass, pkg *ssa.Package, fn *ast.FuncDecl) {
 	}
 
 	for txVal, poolVal := range beginToPool {
-		beginBlock, ok := blockOf(ssaFn, txVal)
+		beginBlock, ok := rulesutil.BlockOf(ssaFn, txVal)
 		if !ok {
 			continue
 		}
@@ -200,13 +198,13 @@ func checkFunc(pass *goa.Pass, pkg *ssa.Package, fn *ast.FuncDecl) {
 					continue
 				}
 				recv := poolReceiverOf(call)
-				if recv == nil || !sameValue(recv, poolVal) {
+				if recv == nil || !rulesutil.SameValue(recv, poolVal) {
 					continue
 				}
-				if !dominates(beginBlock, b) {
+				if !rulesutil.Dominates(beginBlock, b) {
 					continue // pool call before Begin: not flagged
 				}
-				if dominatedByAny(b, closeBlocks) {
+				if rulesutil.DominatedByAny(b, closeBlocks) {
 					continue // after Commit/Rollback: not flagged
 				}
 				pass.Report(analysis.Diagnosticf(rule, call.Pos(),
@@ -341,78 +339,6 @@ func callFirstResult(fn *ssa.Function, call *ssa.Call) (ssa.Value, bool) {
 	return nil, false
 }
 
-// blockOf returns the block containing the value's definition.
-func blockOf(fn *ssa.Function, v ssa.Value) (*ssa.BasicBlock, bool) {
-	if instr, ok := v.(ssa.Instruction); ok {
-		return instr.Block(), true
-	}
-	// Parameters belong to the entry block.
-	return fn.Blocks[0], true
-}
-
-// dominates reports whether a dominates b.
-func dominates(a, b *ssa.BasicBlock) bool {
-	for d := b; d != nil; d = d.Idom() {
-		if d == a {
-			return true
-		}
-	}
-	return false
-}
-
-// dominatedByAny reports whether b is dominated by any of the blocks.
-func dominatedByAny(b *ssa.BasicBlock, blocks map[*ssa.BasicBlock]bool) bool {
-	for d := b; d != nil; d = d.Idom() {
-		if blocks[d] {
-			return true
-		}
-	}
-	return false
-}
-
-// sameValue reports whether v is begin or derived from it (interface
-// conversions). Both sides are normalized through address loads
-// (*ssa.UnOp), so a package-level pool variable used as a receiver and
-// as a BeginFunc argument compares equal (optional item 7).
-func sameValue(v, target ssa.Value) bool {
-	return v == target || sameValueFrom(v, target) || sameValueFrom(target, v)
-}
-
-// sameValueFrom reports whether v is derived from target.
-func sameValueFrom(v, target ssa.Value) bool {
-	if v == target {
-		return true
-	}
-	switch c := v.(type) {
-	case *ssa.ChangeInterface:
-		return sameValueFrom(c.X, target)
-	case *ssa.MakeInterface:
-		return sameValueFrom(c.X, target)
-	case *ssa.UnOp:
-		// A load of the same address (e.g. a package-level pool
-		// variable) is the same value: compare the loaded address.
-		if t, ok := target.(*ssa.UnOp); ok {
-			return sameValueAddr(c.X, t.X)
-		}
-		return sameValueFrom(c.X, target)
-	}
-	return false
-}
-
-// sameValueAddr reports whether two load addresses are the same value.
-func sameValueAddr(a, b ssa.Value) bool {
-	if a == b {
-		return true
-	}
-	if au, ok := a.(*ssa.UnOp); ok {
-		return sameValueAddr(au.X, b)
-	}
-	if bu, ok := b.(*ssa.UnOp); ok {
-		return sameValueAddr(a, bu.X)
-	}
-	return false
-}
-
 // ssaFuncFor finds the SSA function corresponding to the AST decl.
 func ssaFuncFor(pkg *ssa.Package, fn *ast.FuncDecl) *ssa.Function {
 	if pkg == nil {
@@ -425,6 +351,3 @@ func ssaFuncFor(pkg *ssa.Package, fn *ast.FuncDecl) *ssa.Function {
 	}
 	return nil
 }
-
-var _ = token.NoPos
-var _ = types.Universe.Lookup
