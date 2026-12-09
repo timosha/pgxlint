@@ -7,6 +7,7 @@ import (
 	_ "github.com/timosha/pgxlint/internal/rules/batchclose"
 	_ "github.com/timosha/pgxlint/internal/rules/beginfunchint"
 	_ "github.com/timosha/pgxlint/internal/rules/beginnerunchecked"
+	_ "github.com/timosha/pgxlint/internal/rules/connconcurrency"
 	_ "github.com/timosha/pgxlint/internal/rules/conninservice"
 	_ "github.com/timosha/pgxlint/internal/rules/errorischeck"
 	_ "github.com/timosha/pgxlint/internal/rules/execinloop"
