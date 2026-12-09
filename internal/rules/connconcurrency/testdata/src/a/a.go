@@ -6,6 +6,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"golang.org/x/sync/errgroup"
 )
 
 // useConn is the helper the spawned goroutines call.
@@ -51,4 +52,33 @@ func loopSpawn(ctx context.Context, conn *pgx.Conn, items []string) {
 	for _, item := range items {
 		go useConn(ctx, conn, item) // want `\[pgx-conn-concurrency\] Info: Conn captured by a goroutine`
 	}
+}
+
+// An errgroup Go call runs the closure body asynchronously: the
+// captured connection escapes even though no go statement exists.
+func errgroupEscape(ctx context.Context, conn *pgx.Conn) {
+	g := &errgroup.Group{}
+	g.Go(func() error { _, _ = conn.Exec(ctx, "SELECT 1"); return nil }) // want `\[pgx-conn-concurrency\] Info: Conn captured by a goroutine`
+	_ = conn.Ping(ctx)
+}
+
+// Sending the connection on a channel is an escape point: the parent
+// keeps using it after the send.
+func channelSendEscape(ctx context.Context, conn *pgx.Conn) {
+	ch := make(chan *pgx.Conn)
+	go func() {
+		c := <-ch
+		_, _ = c.Exec(ctx, "SELECT 1")
+	}()
+	ch <- conn // want `\[pgx-conn-concurrency\] Info: Conn sent to another goroutine`
+	_ = conn.Ping(ctx)
+}
+
+// A ready signal sent before the goroutine's uses of the connection
+// does not suppress: the goroutine keeps using conn after the signal.
+func readySignalNotSuppressed(ctx context.Context, conn *pgx.Conn) {
+	done := make(chan struct{})
+	go func() { done <- struct{}{}; _, _ = conn.Exec(ctx, "SELECT 1") }() // want `\[pgx-conn-concurrency\] Info: Conn captured by a goroutine`
+	<-done
+	_, _ = conn.Exec(ctx, "SELECT 2")
 }

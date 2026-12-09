@@ -903,7 +903,7 @@ False positives:
 | [pgx-waitfornotification-hold](#pgx-waitfornotification-hold) | Medium | off | WaitForNotification on a pooled connection holds it indefinitely |
 | [pgx-tx-pool-bypass](#pgx-tx-pool-bypass) | High | on | pool Query/QueryRow/Exec/SendBatch/CopyFrom/Begin on the same pool inside an open transaction (pgx #2499) |
 | [pgx-tx-use-after-close](#pgx-tx-use-after-close) | High | on | a pgx.Tx method is called after Commit/Rollback of the same transaction |
-| [pgx-conn-concurrency](#pgx-conn-concurrency) | Info | off | a *pgx.Conn, *pgxpool.Conn or pgx.Tx value escapes into a goroutine while the parent may still use it |
+| [pgx-conn-concurrency](#pgx-conn-concurrency) | Info | off | a *pgx.Conn, *pgxpool.Conn or pgx.Tx value escapes into a goroutine (go statement, errgroup Go, channel send) while the parent may still use it |
 
 ### pgx-pgerror-code
 
@@ -1334,7 +1334,7 @@ False positives:
 
 Info · default off · [docs](https://pkg.go.dev/github.com/jackc/pgx/v5#Conn)
 
-a *pgx.Conn, *pgxpool.Conn or pgx.Tx value escapes into a goroutine while the parent may still use it
+a *pgx.Conn, *pgxpool.Conn or pgx.Tx value escapes into a goroutine (go statement, errgroup Go, channel send) while the parent may still use it
 
 Vulnerable code:
 
@@ -1367,8 +1367,9 @@ False positives:
 - not reported when the parent goroutine never uses the value after the spawn (sequential handoff)
 - not reported when the connection variable is declared inside the loop body (one connection per goroutine)
 - not reported for deferred closures — they run on the parent goroutine and are not anchored
-- still reported when the parent-side use is ordered after a synchronization point: WaitGroup `wg.Wait()` and done-channel completion are not recognized in v1 (a documented false positive, suppression planned for v2)
-- measured false-positive rate: 0 reports on the riverqueue/river, pressly/goose and jackc/pgx corpus (2026-12-09)
+- not reported when the parent-side use follows synchronization the rule recognizes: a `wg.Wait()` tied to a `Done()` in the goroutine body, an errgroup `Wait()` on the same group, or an unconditional receive of a channel the goroutine closes or sends on after its last use of the value
+- still reported when synchronization is not recognized: `time.Sleep`/`<-time.After` weak waits, a done channel passed to the goroutine as an argument, or a `select`-arm receive
+- measured false-positive rate: 0 reports on the riverqueue/river, pressly/goose and jackc/pgx corpus (2026-12-09, including the errgroup and channel-send extension)
 
 ## Off-by-default policy
 
