@@ -2,7 +2,7 @@
 
 ## 1. Research (decision gate)
 
-- [ ] 1.1 Prototype the parent-use refinement and document the result in
+- [x] 1.1 Prototype the parent-use refinement and document the result in
       design.md; verify on a scratch fixture that the prototype:
       - finds the receiver of a `go` call in `Common().Args[0]` for a static
         call and in `Common().Value` for an invoke (`pgx.Tx`);
@@ -14,7 +14,7 @@
       - stays silent for "Sequential handoff is not flagged" and for a slot
         declared inside the loop (one connection per goroutine; the `Alloc`
         exclusion of design.md D2)
-- [ ] 1.2 Extend `scripts/measure-fp.sh` to pass extra driver flags (e.g.
+- [x] 1.2 Extend `scripts/measure-fp.sh` to pass extra driver flags (e.g.
       `-pgx-conn-concurrency=true`) so that an off-by-default rule can be
       exercised; run a corpus false-positive estimation with
       `scripts/fetch-corpus.sh` + `scripts/measure-fp.sh` on a prototype branch

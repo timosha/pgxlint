@@ -3,9 +3,13 @@
 # produce a per-project, per-rule diagnostic report for false-positive
 # rate measurement.
 #
-# Usage: scripts/measure-fp.sh [corpus-dir] [report-file]
+# Usage: scripts/measure-fp.sh [corpus-dir] [report-file] [extra flags...]
 #   corpus-dir   default: corpus/
 #   report-file  default: corpus/report.txt
+#   extra flags  passed through to the standalone driver after the
+#                packages, e.g. -pgx-conn-concurrency=true to exercise
+#                an off-by-default rule; with no extra flags the driver
+#                runs exactly as before (default configuration)
 #
 # The report is required before any rule joins the default set (spec
 # lint-rules, "Corpus measurement").
@@ -13,6 +17,12 @@ set -euo pipefail
 
 CORPUS_DIR="${1:-corpus}"
 REPORT="${2:-corpus/report.txt}"
+if [ "$#" -gt 2 ]; then
+  shift 2
+else
+  shift "$#"
+fi
+EXTRA_FLAGS=("$@")
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$SCRIPT_DIR/.."
 
@@ -71,7 +81,7 @@ for project in "$CORPUS_DIR"/*/; do
   # type-check produce per-analyzer "skipped" noise, tallied into a
   # single note instead.
   out="$(mktemp -t pgxfp.XXXXXX)"
-  ( cd "$module_dir" && printf '%s\n' $lint_pkgs | xargs "$BIN" >>"$out" 2>&1 ) || true
+  ( cd "$module_dir" && printf '%s\n' $lint_pkgs | xargs "$BIN" ${EXTRA_FLAGS[@]+"${EXTRA_FLAGS[@]}"} >>"$out" 2>&1 ) || true
   skips="$(grep -c 'analysis skipped due to errors in package' "$out" || true)"
   grep -E '\.go:[0-9]+:[0-9]+: \[pgx-' "$out" >> "$REPORT" || true
   if [ "$skips" -gt 0 ]; then

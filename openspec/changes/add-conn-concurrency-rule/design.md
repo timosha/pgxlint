@@ -163,6 +163,11 @@ The tracking root is the `Alloc`: a binding is the slot itself, an argument or
 a static-call receiver is a load of it (`UnOp.X`), and an invoke receiver is a
 load too.
 
+> Prototype note (2026-12-09): under the SSA form the real `buildssa` analyzer
+> produces, a plain local is a lifted register value, not an `Alloc` slot — the
+> root model above holds only for `ssa.NaiveForm`. See
+> "Prototype result (2026-12-09)" below for the verified adjustment.
+
 ### D3. Out of scope in v1
 
 - errgroup `g.Go`: a Call, not a `*ssa.Go`; v2 candidate via the loopclosure
@@ -276,3 +281,125 @@ Traps and scope:
 | 14 | `defer conn.Close(ctx)` written before the `go` | True positive (close at return races with the goroutine) | No (missed) | Documented: the `*ssa.Defer` precedes the `go`; its load is not a later use |
 | 15 | `f := conn.Ping; go f()` (method value) | True positive | No (missed) | Indirect escape through a func-typed variable (D3) |
 | 16 | Two `go` statements sharing one value, parent silent afterwards | True positive | Yes, at the first `go` | The second spawn's `MakeClosure`/load is a later use of the slot (D2) |
+
+## Prototype result (2026-12-09)
+
+Task 1.1 (prototype branch `prototype/conn-concurrency`, commit `4632c93`): a
+working prototype of the rule lives in `internal/rules/connconcurrency`
+(stable ID `pgx-conn-concurrency`, severity Info, Phase P2, `OffByDefault: true`,
+`Requires: ssainfra.Analyzer`, no-op when `ssainfra.Pkg(pass) == nil`), anchored
+on `*ssa.Go` instructions per D1 with the D2 parent-use refinement. Reachability
+helpers are local copies inside the package (hoisting into `rulesutil` stays
+task 2.1). The standalone driver accepts `-pgx-conn-concurrency=true` with **no
+`routeargs.go` change**: per-rule flags are registered with `flag.BoolVar` and
+`RouteArgs` already knows every rule ID.
+
+Verified on a scratch fixture outside the repository
+(`.../T/opencode/connconcurrency-probe/`), a module importing
+`github.com/jackc/pgx/v5` v5.13.0 for real type identification, analyzed with
+the standalone driver built from `cmd/pgxlint`:
+
+| # | Behavior | Verdict |
+|---|----------|---------|
+| 1 | `go conn.Ping(ctx)` — static receiver in `Common().Args[0]`, parent uses `conn` after | reported, "Method call started as a goroutine" |
+| 2 | `go tx.Exec(ctx)` — interface invoke, receiver in `Common().Value`, `pgx.Tx` tracked, loads only | reported, "Method call started as a goroutine" |
+| 3 | Loop form `go use(conn, item)` — arg path, slot declared outside the loop | reported, "Conn captured by a goroutine" |
+| 4 | Closure capturing a slot declared outside the loop, re-spawned each iteration | reported (via the `MakeClosure` referrer), "Conn captured by a goroutine" |
+| 5 | Two `go` statements sharing one value | exactly one report, at the first `go` |
+| 6 | Sequential handoff (`go worker(conn)`, no later use) | silent |
+| 7 | Slot declared inside the loop body (`for { c := acquire(); go func(){ c.Exec(ctx) }() }`) | silent (D2 `Alloc` exclusion) |
+| 8 | Defer-based usage written before the `go` | silent |
+
+Extra false-positive-inventory spot checks: row 12 (`go f(conn); wg.Wait();
+conn.Exec(ctx)`) **is reported** — the documented v1 false positive
+(synchronization is not recognized until D7/v2); row 15 (`f := conn.Ping;
+go f(ctx)`) stays silent — the D3 method-value miss; a `pgx.Tx` passed as a
+`go`-call argument with a later parent use is reported (D1 path b).
+
+### Deviation from D2: lifting, not NaiveForm
+
+The D2 model ("the tracking root is always an `Alloc`") was derived from the
+`ssa.NaiveForm` fixture dump of 2026-12-02. The real prototype environment
+differs: the `buildssa` analyzer builds SSA with `ssa.BuilderMode(0)`, i.e.
+**lifting enabled**. Verified on the fixture (2026-12-09):
+
+- a plain local (including an interface `pgx.Tx` from `pool.Begin`) is lifted
+  to a register value (`*ssa.Extract` of the call result, a parameter value, a
+  phi) — there is no `Alloc` and no `UnOp` load;
+- only closure-captured variables and spilled parameters keep an `Alloc` slot
+  (a captured variable's address escapes into the `MakeClosure`);
+- interface `pgx.Tx` values still need no `MakeInterface`/`ChangeInterface`
+  unwrapping in either shape.
+
+The prototype therefore generalizes D2 without changing its semantics:
+
+- `trackedRoot` maps a `go` operand to its root: an `UnOp` load of a tracked
+  slot maps to the `Alloc` (so the parent's other loads, stores and the
+  `MakeClosure` binding share one root); any other value of tracked type
+  (`*pgx.Conn`, `*pgxpool.Conn`, `pgx.Tx`) is its own root;
+- `parentUseAfter` keeps the D2 criterion "a referrer that may run after the
+  spawn" (use in the `go` block at a later instruction index, or in a block
+  reachable from the `go` block's successors), excluding the block that
+  **defines the root** (for an `Alloc`: its block; for a lifted value: the
+  defining instruction's block) — reaching it means a loop back-edge, so the
+  use belongs to the next instance of the variable. For an `Alloc` root only
+  the D2 use shapes count (`UnOp` loads, `Store`, the binding `MakeClosure`);
+  for a lifted root every referrer is a consumer of the value (call, `go`,
+  `defer`, interface conversion, phi).
+
+Loop semantics are preserved: `for { go worker(conn) }` with `conn` declared
+outside reports (the `go` re-executes on the back edge with the same value),
+while a root defined inside the loop body stays silent. `routeargs.go` needed
+no change (see above).
+
+## Corpus measurement (2026-12-09)
+
+Task 1.2 (same branch). Setup: `scripts/measure-fp.sh` now passes trailing
+arguments through to the standalone driver (`EXTRA_FLAGS`), so an off-by-default
+rule can be exercised with `-pgx-conn-concurrency=true`; the default invocation
+with no extra flags is byte-for-byte the previous behavior. The three corpus
+repositories (`riverqueue/river`, `pressly/goose`, `jackc/pgx`) were
+shallow-cloned with the same commands `fetch-corpus.sh` uses into an external
+corpus directory (the script itself has no per-repo filter and clones 13
+projects; the gate scope is these three). The report was written outside the
+repository, so `git status` stays clean.
+
+Results of `measure-fp.sh <corpus> <report> -pgx-conn-concurrency=true`:
+
+| Repo | pgx-conn-concurrency reports | Baseline reports (other rules) |
+|------|------------------------------|--------------------------------|
+| riverqueue/river | 0 | 3 (conn-in-service) |
+| pressly/goose | 0 | 0 |
+| jackc/pgx | 0 | 63 (56 conn-in-service, 4 exec-in-loop, 2 rows-close-missing, 1 error-is-check, 1 acquire-release) |
+
+Positive control: the same driver invocation path (the script's
+`printf | xargs BIN -pgx-conn-concurrency=true` form) produces 7/7 expected
+reports on the scratch fixture, so the zero is a real zero, not a wiring
+failure.
+
+Hand-labeling sweep of every `go` statement near pgx usage in the three repos
+(each site opened and classified by hand):
+
+| Location | Pattern | Why the rule is silent | Verdict |
+|----------|---------|------------------------|---------|
+| jackc/pgx `pgxpool/conn.go:57` | `go func(){ afterRelease(conn) }()` | sequential handoff — the parent returns right after the spawn; the value reaches the closure through a field path | correct silence (FP row 1/9 family) |
+| jackc/pgx `copy_from.go:164` | `go func(){ ... ct.conn.wbuf ... }()` | indirect escape through a struct field (D3, row 9) — no direct Conn/Tx operand | correct silence (missed, documented) |
+| riverqueue/river `internal/jobcompleter/job_completer.go:193` | `go func(){ started(); ...; <-ctx.Done(); wg.Wait() }()` | channels and WaitGroup only, no pgx value | correct silence |
+| riverqueue/river `producer.go:429,450-466,706` | `go p.fetchPollLoop(ctx, &wg)` and sibling loops | arguments are ctx / `*sync.WaitGroup`; DB access is indirect via the driver | correct silence |
+| riverqueue/river `cmd/river/riverbench/river_bench.go:67,143,187,225` | signal/channel/ticker goroutines | no pgx value operands (DB access via `b.driver.GetExecutor()`) | correct silence |
+| pressly/goose `lock/internal/table/locker.go:174` | `go func(){ heartbeat loop }()` | `*sql.DB` (stdlib driver), not pgx | out of scope |
+| pressly/goose `lock/locktesting/locktesting.go:177` | `go func(){ wg.Wait(); close(done) }()` | no pgx value | correct silence |
+
+Measured false-positive rate: **0%** (0 reports; nothing to label as FP). The
+measurement covers the corpus (all three repos analyzed; no skipped modules).
+There were also **0 in-scope true positives** on this corpus.
+
+Preliminary assessment for the D6 gate (the decision itself is task 1.3):
+precision is high — the 8 fixture behaviors behave exactly as specified, the
+parent-use refinement silenced every sequential-handoff-shaped site, and the
+corpus produced no false reports. Yield on this corpus is low: real pgx
+Conn/Tx escapes to goroutines in these codebases go predominantly through
+paths out of v1 scope (errgroup-style `g.Go` calls, method values, struct
+fields — FP rows 3/9/15), so the rule reports nothing there. The rule is
+viable as an off-by-default Info rule (zero measured noise); its usefulness
+depends on accepting the v1 scope or extending it per D7/v2.
