@@ -20,19 +20,22 @@ linter diagnostics MUST be in English. No Russian or any other language anywhere
   (pool/tx lifecycle and SQL hygiene rules: `pgx-release-with-open-tx`,
   `pgx-pool-conn-close`, `pgx-sql-concat`, `pgx-pool-close-missing`,
   `pgx-sendbatch-in-loop`, `pgx-waitfornotification-hold`; `pgx-exec-in-loop`
-  receiver semantics). There is no
+  receiver semantics), `v0.7.0` (`pgx-conn-concurrency`: pgx conn/tx values
+  escaping into goroutines via `go` statements, `errgroup.Group.Go`, and
+  channel sends; off-by-default). There is no
   `v0.4.0` tag.
 - OpenSpec changes `add-pgx-rule-catalog` (2026-12-01), `recalibrate-rule-catalog`
   and `extend-lint-rule-catalog`, `add-rule-examples` (2026-12-07),
   `suppress-exec-in-loop-varying-receiver` and `add-pool-tx-sql-rules`
-  (2026-12-08), `plugin-skip-tests-setting` (2026-12-09) are archived
+  (2026-12-08), `plugin-skip-tests-setting` (2026-12-09),
+  `add-conn-concurrency-rule` (2026-12-10) are archived
   under `openspec/changes/archive/`; their delta specs are synced into the main specs
   `openspec/specs/{analyzer-core,lint-rules,pgbouncer-compat}/spec.md`,
   which are now the source of truth for behavior.
 - OpenSpec change `recalibrate-rule-catalog` (2026-12): `pgx-rollback-no-defer` merged
   into `pgx-missing-rollback`; `pgx-external-call-in-tx` raised to Medium;
   `pgx-pool-config` and `pgx-pgerror-code` moved off the default set.
-- Implemented: phases P1 (pure AST) and P2 (SSA) — 30 rules, 9 of them off by default
+- Implemented: phases P1 (pure AST) and P2 (SSA) — 31 rules, 10 of them off by default
   (implemented rules only; batch-atomicity and copyfrom-limits are P3/not implemented).
   P3 (SQL-AST) and P4 (schema from migrations) are follow-up changes.
 - Layout: `internal/analysis` (rule registry, config, flag registration, `RouteArgs`),
@@ -79,8 +82,8 @@ linter diagnostics MUST be in English. No Russian or any other language anywhere
   `pgx-tracer-missing`, `pgx-batch-atomicity`, `pgx-copyfrom-limits`,
   `pgx-pool-config`, `pgx-pgerror-code`, `pgx-sql-concat`,
   `pgx-pool-close-missing`, `pgx-sendbatch-in-loop`,
-  `pgx-waitfornotification-hold`) never fire under the default
-  configuration.
+  `pgx-waitfornotification-hold`, `pgx-conn-concurrency`) never fire under
+  the default configuration.
 - A rule joins the default set only after its false-positive rate is measured on a
   corpus of real open-source projects.
 - Do not duplicate `errcheck` (statement-level `Scan`) and `txbypass` (transaction bypass
