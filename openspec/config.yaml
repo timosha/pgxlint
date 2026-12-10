@@ -1,5 +1,11 @@
 schema: spec-driven
 
+# Per-artifact rules (active)
+rules:
+  specs:
+    - "Keep the house format: each requirement carries Phase / False positives / Mitigation / Documentation metadata lines"
+    - "Insert new requirements preserving the existing order of the main spec"
+
 # Project context (optional)
 # Add only constraints that should guide OpenSpec artifacts and workflows.
 # Include constraints an agent cannot infer by reading the code.
